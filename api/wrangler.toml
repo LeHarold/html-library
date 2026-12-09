@@ -9,4 +9,4 @@ GOOGLE_CLIENT_ID = "396409090425-rsvgcejlvcpfo9p6rgio7lb0h1nkctcg.apps.googleuse
 [[d1_databases]]
 binding = "DB"
 database_name = "pagekeep"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "0ad02672-f9fa-4514-9876-e3f0ebbf6e3b"
