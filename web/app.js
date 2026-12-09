@@ -248,7 +248,7 @@ function closeDialog(dialog) {
   if (dialog === $('editor')) {
     if (dialog.querySelector('[type="submit"]').disabled) return;
     const changed = visualDirty || $('book-title').value !== editorBaseline.title || $('source').value !== editorBaseline.html;
-    if (changed && !window.confirm('尚有未儲存的變更，確定要放棄並關閉嗎？')) return;
+    if (changed) { $('editor-discard').showModal(); return; }
   }
   dialog.close();
 }
@@ -265,6 +265,10 @@ document.querySelectorAll('dialog').forEach(dialog => {
   dialog.addEventListener('pointerdown', event => { onBackdrop = outside(event); });
   dialog.addEventListener('click', event => { if (onBackdrop && outside(event)) closeDialog(dialog); });
 });
+$('discard-edits').onclick = () => {
+  $('editor-discard').close();
+  $('editor').close();
+};
 $('new').onclick = () => edit(fresh());
 
 function libraryLink() {
@@ -414,7 +418,6 @@ $('share-connect').onclick = async () => {
   try {
     await authorize();
     $('share-status').textContent = '已登入 Google，可以設定分享權限。';
-    $('visibility').focus();
   } catch (error) {
     $('share-status').textContent = error.message;
   } finally {
