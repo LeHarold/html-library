@@ -1,0 +1,12 @@
+name = "pagekeep-sharing"
+main = "worker.mjs"
+compatibility_date = "2025-10-01"
+
+[vars]
+ALLOWED_ORIGINS = "https://leharold.github.io"
+GOOGLE_CLIENT_ID = ""
+
+[[d1_databases]]
+binding = "DB"
+database_name = "pagekeep"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"

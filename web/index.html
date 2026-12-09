@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f8f7f3">
+<title>藏頁 · HTML 書庫</title>
+<link rel="icon" href="./icon.svg">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="stylesheet" href="./style.css">
+<script defer src="./config.js"></script>
+<script type="module" src="./app.js"></script>
+</head>
+<body>
+<header class="top"><a class="brand" href="./"><span class="logo">▤</span><span>藏頁 <small>PAGEKEEP</small></span></a><div class="top-actions"><button id="install" hidden>安裝</button><button id="cloud">☁　Google Drive</button></div></header>
+<main>
+<section id="library">
+<div class="intro"><div><p class="eyebrow">PAGEKEEP / LIBRARY</p><h1>我的書庫</h1><p class="muted">收藏、編輯與分享你的 HTML 書頁。</p></div><div class="actions"><button id="import">↑　匯入 HTML</button><button id="new" class="primary">＋　新增書頁</button></div></div>
+<input type="file" id="files" accept=".html,.htm,text/html" multiple hidden>
+<div class="shelf-head"><h2>所有書頁 <span id="count"></span></h2><div class="filters"><input type="search" id="search" aria-label="搜尋書頁" placeholder="搜尋書頁…"><select id="sort" aria-label="排序"><option value="recent">最近編輯</option><option value="title">書名排序</option></select></div></div>
+<div id="books" class="books"></div>
+</section>
+<section id="reader" hidden><div class="reader-head"><a href="./">← 書庫</a><h1 id="reading-title">閱讀</h1><button id="reader-login" hidden>使用 Google 登入</button></div><p id="reading-status" role="status"></p><iframe id="reading-frame" title="書頁內容" sandbox="" hidden></iframe></section>
+</main>
+<footer><span>藏頁 · HTML 書庫</span><span id="summary">本機儲存</span></footer>
+<p id="notice" role="status" hidden></p>
+<dialog id="editor">
+<form id="edit-form"><div class="dialog-head"><h2>編輯書頁</h2><button type="button" data-close aria-label="關閉">×</button></div>
+<label>書名<input id="book-title" required maxlength="160"></label>
+<div class="tabs"><button type="button" id="visual-tab" aria-pressed="true">視覺編輯</button><button type="button" id="source-tab" aria-pressed="false">HTML 原始碼</button></div>
+<div id="visual-wrap"><div class="format" aria-label="文字格式"><button type="button" data-format="bold"><b>B</b></button><button type="button" data-format="italic"><i>I</i></button><button type="button" data-format="formatBlock" data-value="h2">標題</button><button type="button" data-format="insertUnorderedList">項目清單</button></div><div id="visual" contenteditable="true" role="textbox" aria-multiline="true" aria-label="視覺編輯內容"></div></div>
+<textarea id="source" aria-label="HTML 原始碼" spellcheck="false" hidden></textarea>
+<div class="dialog-actions"><button type="button" data-close>取消</button><button class="primary" type="submit">儲存書頁</button></div></form>
+</dialog>
+<dialog id="sharing"><form id="share-form"><div class="dialog-head"><h2>分享設定</h2><button type="button" data-close aria-label="關閉">×</button></div>
+<p id="share-description" class="muted"></p><label>閱讀權限<select id="visibility"><option value="private">私人</option><option value="link">知道連結的人</option><option value="restricted">指定 Google 帳號</option></select></label>
+<label id="emails-label" hidden>讀者的 Google 帳號<textarea id="emails" placeholder="每行一個電子郵件地址"></textarea></label><label id="link-label" hidden>閱讀連結<input id="share-url" readonly></label>
+<div class="dialog-actions"><button id="copy" type="button" hidden>複製連結</button><button type="submit" class="primary">儲存權限</button></div></form></dialog>
+<dialog id="backup"><div class="dialog-head"><h2>Google Drive 備份</h2><button type="button" data-close aria-label="關閉">×</button></div><p id="backup-status" class="muted"></p><label class="check"><input id="auto" type="checkbox"> 開啟自動備份</label><div class="dialog-actions"><button id="restore">合併雲端備份</button><button id="sync">立即備份</button><button id="connect" class="primary">連接 Google</button></div></dialog>
+</body>
+</html>

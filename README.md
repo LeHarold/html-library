@@ -1,0 +1,44 @@
+# 藏頁 · PAGEKEEP
+
+適用於 Android、iPhone、iPad 與電腦的繁體中文 HTML 書庫 PWA。每本書可自行編輯、下載與設定分享權限。
+
+## 本機試用
+
+在專案資料夾執行：
+
+```sh
+python3 -m http.server 3000 --directory web
+```
+
+開啟 `http://localhost:3000`。可同時匯入多個 UTF-8 HTML 檔案，每個檔案最多 4 MB。書庫存於目前瀏覽器的 IndexedDB。首次成功載入後，可離線使用本機書庫。Android 與支援安裝的電腦瀏覽器可從瀏覽器選單安裝。iOS Safari 使用「分享 → 加入主畫面」。
+
+HTML 原始碼模式可保留原始結構。修改視覺編輯器內文時，內文會儲存為可編輯的基本格式，包含段落、標題、清單及粗體等。需保留自訂標記、樣式或外部圖片時，請使用原始碼模式。閱讀器允許內嵌樣式、HTTPS 圖片等靜態資源，並停用匯入書頁的 JavaScript。匯入包含相對路徑素材的書頁時，請先把素材內嵌或改用 HTTPS 網址。
+
+## GitHub Pages
+
+1. 將整個專案推送到 `LeHarold/html-library` 的 `main` 分支。
+2. 到儲存庫 **Settings → Pages** 將來源設為 **GitHub Actions**，再執行 **Publish GitHub Pages**。
+3. 網址為 `https://leharold.github.io/html-library/`。雲端功能尚未設定時，本機功能可正常使用。
+4. 在 **Settings → Secrets and variables → Actions → Variables** 新增 `PAGEKEEP_GOOGLE_ID` 和 `PAGEKEEP_API_URL`，再執行一次部署。
+
+## Google Drive 與分享服務
+
+1. 建立 Google Cloud 專案並啟用 Google Drive API。設定 OAuth 同意畫面，建立 **Web application** OAuth Client ID。Authorized JavaScript origins 新增 `https://leharold.github.io`。在本機使用 OAuth 時，須另外新增 `http://localhost:3000`。OAuth 應用仍在測試模式時，依 Google Cloud 設定加入測試帳號。
+2. 在 Cloudflare 建立 D1 資料庫。把資料庫 ID、OAuth Client ID 和允許的前端來源填入 `api/wrangler.toml`。預覽或本機測試若須連到 Worker，請把來源加入 `ALLOWED_ORIGINS`，以逗號分隔。
+3. 進入 `api` 資料夾，執行下列命令，再把 Worker 網址填入 GitHub Actions 的 `PAGEKEEP_API_URL`。OAuth Client ID 填入 `PAGEKEEP_GOOGLE_ID`。
+
+```sh
+npx wrangler d1 create pagekeep
+# 將上一行取得的資料庫 ID 填入 wrangler.toml
+npx wrangler d1 execute pagekeep --remote --file schema.sql
+npx wrangler deploy
+```
+
+本機測試雲端功能時，可暫時填寫 `web/config.js`。這是公開設定檔，只放 OAuth Client ID 與 API 網址。
+
+## 資料存放與權限
+
+- 本機書庫綁定首次連接備份的 Google 帳號。多人共用裝置時，各自使用瀏覽器的使用者設定檔或 OS 帳號。
+- Drive 備份位於帳號的應用程式資料空間。開啟自動備份後，網站會在連線且 Google 授權有效時備份變更。關閉網站或授權到期後，重新開啟並連接 Google 才會繼續。使用「合併雲端備份」可取回其他裝置的資料，同一本書以最近修改時間合併。
+- 分享上限為每本 1 MB。分享服務儲存已發布的內容，支援持連結可讀、僅指定 Google 帳號可讀和撤回分享。指定帳號是唯讀權限。將書頁改回私人或刪除時，服務會清除分享內容。相同書頁再次分享時會沿用原連結。
+- GitHub 儲存網站程式、部署流程與資料庫結構 `api/schema.sql`。讀者名單、私人書頁、Drive 備份及上線資料庫中的書頁內容，由各服務依權限管理。
