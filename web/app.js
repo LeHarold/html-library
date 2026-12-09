@@ -18,7 +18,6 @@ let syncTimer;
 let syncQueue = Promise.resolve();
 let installEvent;
 let backupMessage = '';
-const limit = 4 * 1024 * 1024;
 
 async function records() {
   const db = await database;
@@ -206,7 +205,7 @@ $('files').onchange = run(async () => {
   const books = [];
   const rejected = [];
   for (const file of selected) {
-    if (file.size > limit || !/\.html?$/i.test(file.name)) { rejected.push(file.name); continue; }
+    if (!/\.html?$/i.test(file.name)) { rejected.push(file.name); continue; }
     const html = await file.text();
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const title = (doc.title.trim() || file.name.replace(/\.html?$/i, '') || '未命名').slice(0, 160);
@@ -217,7 +216,7 @@ $('files').onchange = run(async () => {
     await refresh();
     scheduleBackup();
   }
-  notify('已匯入 ' + books.length + ' 本' + (rejected.length ? '，略過 ' + rejected.length + ' 個格式不符或超過 4 MB 的檔案' : ''));
+  notify('已匯入 ' + books.length + ' 本' + (rejected.length ? '，略過 ' + rejected.length + ' 個格式不符的檔案' : ''));
 });
 $('visual-tab').onclick = () => showTab('visual');
 $('source-tab').onclick = () => showTab('source');
@@ -244,7 +243,7 @@ $('edit-form').onsubmit = run(async event => {
   try {
     const title = $('book-title').value.trim();
     const html = tab === 'visual' && visualDirty ? visualHTML() : $('source').value;
-    if (!title || new Blob([html]).size > limit) throw new Error('請輸入書名，HTML 上限為 4 MB');
+    if (!title) throw new Error('請輸入書名');
     const book = {...current, title, html};
     if (book.visibility !== 'private') await publish(book);
     await save(book);
