@@ -4,7 +4,7 @@ compatibility_date = "2025-10-01"
 
 [vars]
 ALLOWED_ORIGINS = "https://leharold.github.io"
-GOOGLE_CLIENT_ID = ""
+GOOGLE_CLIENT_ID = "396409090425-rsvgcejlvcpfo9p6rgio7lb0h1nkctcg.apps.googleusercontent.com"
 
 [[d1_databases]]
 binding = "DB"

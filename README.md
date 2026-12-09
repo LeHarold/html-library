@@ -19,13 +19,13 @@ HTML 原始碼模式可保留原始結構。修改視覺編輯器內文時，內
 1. 將整個專案推送到 `LeHarold/html-library` 的 `main` 分支。
 2. 到儲存庫 **Settings → Pages** 將來源設為 **GitHub Actions**，再執行 **Publish GitHub Pages**。
 3. 網址為 `https://leharold.github.io/html-library/`。雲端功能尚未設定時，本機功能可正常使用。
-4. 在 **Settings → Secrets and variables → Actions → Variables** 新增 `PAGEKEEP_GOOGLE_ID` 和 `PAGEKEEP_API_URL`，再執行一次部署。
+4. 在 **Settings → Secrets and variables → Actions → Variables** 設定分享服務的 `PAGEKEEP_API_URL`，再執行一次部署。現有工作流程已包含正式站使用的公開 OAuth Client ID。更換 OAuth 用戶端時，可用 `PAGEKEEP_GOOGLE_ID` 覆寫。
 
 ## Google Drive 與分享服務
 
 1. 建立 Google Cloud 專案並啟用 Google Drive API。設定 OAuth 同意畫面，建立 **Web application** OAuth Client ID。Authorized JavaScript origins 新增 `https://leharold.github.io`。在本機使用 OAuth 時，須另外新增 `http://localhost:3000`。OAuth 應用仍在測試模式時，依 Google Cloud 設定加入測試帳號。
-2. 在 Cloudflare 建立 D1 資料庫。把資料庫 ID、OAuth Client ID 和允許的前端來源填入 `api/wrangler.toml`。預覽或本機測試若須連到 Worker，請把來源加入 `ALLOWED_ORIGINS`，以逗號分隔。
-3. 進入 `api` 資料夾，執行下列命令，再把 Worker 網址填入 GitHub Actions 的 `PAGEKEEP_API_URL`。OAuth Client ID 填入 `PAGEKEEP_GOOGLE_ID`。
+2. 登入 Cloudflare 並在其帳號下建立 D1 資料庫。把資料庫 ID 填入 `api/wrangler.toml`。檔案已設定正式站的 OAuth Client ID 和來源。預覽或本機測試若須連到 Worker，請把來源加入 `ALLOWED_ORIGINS`，以逗號分隔。
+3. 進入 `api` 資料夾，執行下列命令，再把 Worker 網址填入 GitHub Actions 的 `PAGEKEEP_API_URL`。
 
 ```sh
 npx wrangler d1 create pagekeep
