@@ -278,7 +278,6 @@ function shareFields() {
 $('visibility').onchange = shareFields;
 $('copy').onclick = run(async () => { await navigator.clipboard.writeText($('share-url').value); notify('已複製閱讀連結'); });
 function publish(book) {
-  if (new Blob([book.html]).size > 1024 * 1024) throw new Error('可分享的 HTML 上限為 1 MB');
   return shareRequest(book.id, {method: 'PUT', authenticate: true, book: {title: book.title, html: book.html, visibility: book.visibility, emails: book.emails}});
 }
 
@@ -344,12 +343,23 @@ $('restore').onclick = run(() => sync(true));
 window.addEventListener('online', scheduleBackup);
 window.addEventListener('focus', () => { updateBackupStatus(); });
 
-function showBook(book) {
+const reader = $('reader');
+const fullscreen = $('reading-fullscreen');
+if (document.fullscreenEnabled && reader.requestFullscreen) {
+  fullscreen.hidden = false;
+  fullscreen.onclick = run(() => document.fullscreenElement ? document.exitFullscreen() : reader.requestFullscreen());
+  document.addEventListener('fullscreenchange', () => {
+    fullscreen.textContent = document.fullscreenElement ? '離開全螢幕' : '全螢幕';
+  });
+}
+
+function showBook(book, local = false) {
   $('reading-title').textContent = book.title;
   const doc = new DOMParser().parseFromString(book.html, 'text/html');
   const policy = doc.createElement('meta');
   policy.httpEquiv = 'Content-Security-Policy';
-  policy.content = "default-src 'none'; img-src https: data:; style-src 'unsafe-inline' https:; font-src https: data:; media-src https: data:; base-uri 'none'; form-action 'none'";
+  policy.content = "default-src 'none'; img-src https: data: blob:; style-src 'unsafe-inline' https:; font-src https: data:; media-src https: data: blob:; base-uri 'none'; form-action 'none'" +
+    (local ? "; script-src 'unsafe-inline' https: blob:; worker-src blob:" : "");
   doc.querySelectorAll('base, meta[http-equiv="refresh" i], meta[name="referrer" i], a[ping]').forEach(element => {
     if (element.matches('a')) element.removeAttribute('ping'); else element.remove();
   });
@@ -357,8 +367,10 @@ function showBook(book) {
   referrer.name = 'referrer';
   referrer.content = 'no-referrer';
   doc.head.prepend(policy, referrer);
-  $('reading-frame').srcdoc = '<!doctype html>' + doc.documentElement.outerHTML;
-  $('reading-frame').hidden = false;
+  const frame = $('reading-frame');
+  frame.setAttribute('sandbox', local ? 'allow-scripts' : '');
+  frame.srcdoc = (doc.doctype ? new XMLSerializer().serializeToString(doc.doctype) : '') + doc.documentElement.outerHTML;
+  frame.hidden = false;
   $('reading-status').textContent = '';
   $('reader-login').hidden = true;
 }
@@ -369,13 +381,14 @@ async function showRoute() {
   const shared = params.get('read');
   if (!local && !shared) return refresh();
   $('library').hidden = true;
-  $('reader').hidden = false;
+  document.body.classList.add('reading');
+  reader.hidden = false;
   $('reading-status').textContent = '正在載入書頁…';
   try {
     if (local) {
       const book = (await records()).find(book => book.id === local && !book.deleted);
       if (!book) throw new Error('在這台裝置上找不到書頁');
-      return showBook(book);
+      return showBook(book, true);
     }
     try { showBook(await shareRequest(shared)); }
     catch (error) {
