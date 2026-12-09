@@ -1,4 +1,4 @@
-const maxHtml = 1024 * 1024;
+const chunkSize = 512 * 1024;
 const ids = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -19,22 +19,16 @@ async function getAccount(request, clientId) {
   return {id: account.sub, email: account.email.toLowerCase()};
 }
 
-async function readLimited(request, maximum) {
-  const reader = request.body?.getReader();
-  if (!reader) throw new Error('missing body');
-  const decoder = new TextDecoder();
-  let content = '';
-  let length = 0;
-  for (;;) {
-    const {done, value} = await reader.read();
-    if (done) return JSON.parse(content + decoder.decode());
-    length += value.length;
-    if (length > maximum) {
-      await reader.cancel();
-      throw new RangeError('request too large');
-    }
-    content += decoder.decode(value, {stream: true});
+function splitHtml(html) {
+  const chunks = [];
+  for (let start = 0; start < html.length;) {
+    let end = Math.min(start + chunkSize, html.length);
+    const last = html.charCodeAt(end - 1);
+    if (end < html.length && last >= 0xd800 && last <= 0xdbff) end--;
+    chunks.push(html.slice(start, end));
+    start = end;
   }
+  return chunks;
 }
 
 export default {
@@ -65,13 +59,28 @@ export default {
           if (!account) return error('請使用 Google 登入', 401);
           if (account.id !== book.owner && !JSON.parse(book.emails).includes(account.email)) return error('這個 Google 帳號沒有閱讀權限', 403);
         }
-        return reply({title: book.title, html: book.html});
+        if (book.html) return reply({title: book.title, html: book.html});
+        const {results} = await env.DB.prepare(`
+          SELECT position, share_chunks.html FROM shares
+          LEFT JOIN share_chunks ON shares.id = share_chunks.share_id
+          WHERE shares.id = ? AND owner = ? AND visibility = ? AND emails = ? AND title = ?
+          ORDER BY position
+        `).bind(id, book.owner, book.visibility, book.emails, book.title).all();
+        if (!results.length) return error('找不到書頁，或連結已關閉', 404);
+        return reply({title: book.title, html: results.map(part => part.html).join('')});
       }
       if (request.method !== 'PUT' && request.method !== 'DELETE') return error('不支援的操作', 405);
       const account = await getAccount(request, env.GOOGLE_CLIENT_ID);
       if (!account) return error('請使用 Google 登入', 401);
+      const clearChunks = env.DB.prepare(`
+        DELETE FROM share_chunks WHERE share_id = ?
+          AND EXISTS (SELECT 1 FROM shares WHERE id = ? AND owner = ?)
+      `).bind(id, id, account.id);
       if (request.method === 'DELETE') {
-        const change = await env.DB.prepare("UPDATE shares SET title='', html='', visibility='private', emails='[]' WHERE id=? AND owner=?").bind(id, account.id).run();
+        const [change] = await env.DB.batch([
+          env.DB.prepare("UPDATE shares SET title='', html='', visibility='private', emails='[]' WHERE id=? AND owner=?").bind(id, account.id),
+          clearChunks
+        ]);
         if (!change.meta.changes) {
           const existing = await env.DB.prepare('SELECT id FROM shares WHERE id=?').bind(id).first();
           if (existing) return error('你沒有管理這個連結的權限', 403);
@@ -79,19 +88,29 @@ export default {
         return reply({ok: true});
       }
       let book;
-      try { book = await readLimited(request, maxHtml * 6 + 65536); }
-      catch (failure) { return error('書頁資料格式有誤或超過上限', failure instanceof RangeError ? 413 : 400); }
+      try { book = await request.json(); }
+      catch { return error('書頁資料格式有誤', 400); }
       if (!book || typeof book.title !== 'string' || !book.title.trim() || book.title.length > 160 ||
-          typeof book.html !== 'string' || new TextEncoder().encode(book.html).length > maxHtml ||
+          typeof book.html !== 'string' ||
           !['link', 'restricted'].includes(book.visibility) || !Array.isArray(book.emails) ||
           book.emails.length > 100 || book.emails.some(email => typeof email !== 'string' || email.length > 254 || !emailPattern.test(email)) ||
           (book.visibility === 'restricted' && !book.emails.length)) return error('書頁資料格式有誤', 400);
       const emails = book.visibility === 'restricted' ? [...new Set(book.emails.map(email => email.toLowerCase()))] : [];
-      const result = await env.DB.prepare(`
+      const update = env.DB.prepare(`
         INSERT INTO shares (id, owner, title, html, visibility, emails) VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET title=excluded.title, html=excluded.html, visibility=excluded.visibility, emails=excluded.emails
         WHERE shares.owner=excluded.owner
-      `).bind(id, account.id, book.title.trim(), book.html, book.visibility, JSON.stringify(emails)).run();
+      `).bind(id, account.id, book.title.trim(), '', book.visibility, JSON.stringify(emails));
+      const insertChunk = env.DB.prepare(`
+        INSERT INTO share_chunks (share_id, position, html)
+        SELECT id, ?, ? FROM shares WHERE id = ? AND owner = ?
+      `);
+      const chunks = splitHtml(book.html);
+      const [result] = await env.DB.batch([
+        update,
+        clearChunks,
+        ...chunks.map((html, position) => insertChunk.bind(position, html, id, account.id))
+      ]);
       if (!result.meta.changes) return error('你沒有管理這個連結的權限', 403);
       return reply({ok: true});
     } catch (failure) {
