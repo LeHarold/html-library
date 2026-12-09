@@ -134,3 +134,37 @@ button.primary,.logo{background:var(--accent);border-color:var(--accent);color:v
   .reader-head>.reader-link,.reader-head>button,#reader-tools summary{min-height:35px}
   #reader-tools nav a{min-height:44px}
 }
+
+.shelf-head{align-items:center}
+.shelf-head h2{flex-shrink:0}
+.filters{min-width:0}
+.filters select{max-width:140px;text-overflow:ellipsis}
+#search{width:clamp(145px,21vw,265px)}
+#visual{background:var(--control);color:inherit}
+.book{overflow:visible}
+.cover{border-radius:12px 12px 0 0}
+.book h3 a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px;overflow-wrap:anywhere}
+.books:not(.book-list) h3 a:not(:hover):not(:focus-visible){text-decoration:none}
+.book-actions{align-items:center}
+.book-more{position:relative;margin-inline-start:auto}
+.book-more summary{list-style:none;display:grid;place-items:center;min-width:34px;min-height:34px;border:1px solid var(--line);border-radius:8px;background:var(--control);cursor:pointer;font-weight:700}
+.book-more summary::-webkit-details-marker{display:none}
+.book-menu{position:absolute;right:0;bottom:calc(100% + 4px);display:grid;gap:4px;padding:5px;min-width:88px;z-index:4;background:var(--dialog);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 16px #0003}
+.book-tags{display:flex;flex-wrap:wrap;gap:4px}
+.book-tags button{min-height:28px;padding:2px 7px;font-size:12px;border-radius:16px;color:var(--green);max-width:100%;overflow-wrap:anywhere}
+mark{background:#f0dda0;color:#302515;border-radius:2px}
+:root[data-theme=dark] mark{background:#d9b96a;color:#2b2111}
+#paste-source{width:100%;min-height:14rem;font-family:ui-monospace,Consolas,monospace}
+#command-results,#history-versions{display:grid;gap:6px;margin-top:10px;max-height:50dvh;overflow:auto}
+#command-results button,#history-versions button{text-align:left;overflow-wrap:anywhere}
+#drop-hint{border-width:3px;background:color-mix(in srgb,var(--surface) 90%,transparent);font-size:clamp(18px,4vw,30px)}
+#source-tools{margin-top:8px}
+@media(max-width:680px){
+  .filters{width:100%}
+  .filters #search{flex:1 0 100%;width:100%;min-height:44px}
+  .filters select{max-width:100%}
+  .book-more summary{min-width:44px;min-height:44px}
+  .reader-head>.reader-link,.reader-head>button,#reader-tools summary{min-height:43px;min-width:44px}
+  .editor-metadata{grid-template-columns:minmax(0,1fr);gap:12px;margin-bottom:12px}
+  .editor-metadata label{margin:0}
+}

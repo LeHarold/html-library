@@ -1,4 +1,5 @@
 import {authorize, connected, driveConnected, driveBackup, uploadBackup, googleConfigured, shareConfigured, shareRequest} from './cloud.js';
+import {htmlArchive} from './html-zip.js';
 
 const $ = id => document.getElementById(id);
 const colors = ['#4b6350', '#82674f', '#586477', '#84635f', '#68734b', '#594d68'];
@@ -133,7 +134,7 @@ function refreshTags() {
 function updateBatch() {
   $('batch-bar').hidden = !selecting;
   $('selected-count').textContent = '已選取 ' + selectedBooks.size + ' 本';
-  for (const id of ['batch-export', 'batch-tags', 'batch-delete']) $(id).disabled = !selectedBooks.size;
+  for (const id of ['batch-export', 'batch-export-html', 'batch-tags', 'batch-delete']) $(id).disabled = !selectedBooks.size;
 }
 
 function drawBooks() {
@@ -182,7 +183,10 @@ function drawBooks() {
     const body = document.createElement('div');
     body.className = 'book-body';
     const title = document.createElement('h3');
-    highlightText(title, book.title, query);
+    const titleLink = document.createElement('a');
+    titleLink.href = localLink(book);
+    highlightText(titleLink, book.title, query);
+    title.append(titleLink);
     const info = document.createElement('p');
     info.textContent = visibilityNames[book.visibility] + ' · ' + new Date(book.updated).toLocaleDateString('zh-TW');
     const buttons = document.createElement('div');
@@ -190,13 +194,27 @@ function drawBooks() {
     const favorite = action(book.favorite ? '★' : '☆', async () => save({...book, favorite: !book.favorite}));
     favorite.setAttribute('aria-label', (book.favorite ? '取消最愛 ' : '加入最愛 ') + book.title);
     favorite.setAttribute('aria-pressed', Boolean(book.favorite));
-    buttons.append(favorite, action('編輯', () => edit(book)), action('分享', () => openShare(book)), action('下載', () => download(book)), action('複製', () => duplicate(book)), action('刪除', () => deleteBooks([book])));
+    const more = document.createElement('details');
+    more.className = 'book-more';
+    const trigger = document.createElement('summary');
+    trigger.textContent = '⋯';
+    trigger.setAttribute('aria-label', '更多操作 ' + book.title);
+    const menu = document.createElement('div');
+    menu.className = 'book-menu';
+    menu.append(action('下載', () => download(book)), action('複製', () => duplicate(book)), action('刪除', () => deleteBooks([book])));
+    menu.onclick = () => { more.open = false; };
+    more.append(trigger, menu);
+    buttons.append(favorite, action('編輯', () => edit(book)), action('分享', () => openShare(book)), more);
     body.append(title, info);
     if (tagsOf(book).length) {
-      const label = document.createElement('p');
-      label.className = 'book-tags';
-      label.textContent = tagsOf(book).join(' · ');
-      body.append(label);
+      const labels = document.createElement('div');
+      labels.className = 'book-tags';
+      labels.append(...tagsOf(book).map(tag => action(tag, () => {
+        $('tag-filter').value = tag;
+        updateFilters();
+        $('tag-filter').focus();
+      })));
+      body.append(labels);
     }
     if (query) {
       const content = bookText(book);
@@ -247,7 +265,7 @@ async function save(book) {
 
 function downloadFile(contents, type, name) {
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([contents], {type}));
+  link.href = URL.createObjectURL(new Blob(Array.isArray(contents) ? contents : [contents], {type}));
   link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
@@ -266,7 +284,15 @@ async function duplicate(book) {
 
 async function deleteBooks(books) {
   if (!books.length) return;
-  if (books.some(book => book.visibility !== 'private') && !window.confirm('刪除所選書頁並關閉其分享連結？')) return;
+  const shared = books.some(book => book.visibility !== 'private');
+  if (books.length > 1 || shared) {
+    $('delete-description').textContent = '確定要刪除選取的 ' + books.length + ' 本書頁？' + (shared ? ' 已發布的分享連結也會關閉。' : '');
+    const dialog = $('delete-confirmation');
+    dialog.returnValue = '';
+    const confirmed = new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue === 'delete'), {once: true}));
+    dialog.showModal();
+    if (!await confirmed) return;
+  }
   const removed = [];
   let failure;
   for (const book of books) {
@@ -330,6 +356,8 @@ async function importBackup(file) {
   scheduleBackup();
   notify('已合併 ' + incoming.length + ' 本書頁');
 }
+
+$('delete-confirm').onclick = () => $('delete-confirmation').close('delete');
 
 const batchBooks = () => loggedBooks.filter(book => !book.deleted && selectedBooks.has(book.id));
 $('select-books').onclick = () => {
@@ -410,7 +438,7 @@ $('view-mode').onclick = () => {
 };
 applyView();
 
-const allowed = new Set('p div span h1 h2 h3 h4 h5 h6 b strong i em u s small sub sup pre code blockquote br hr ul ol li table thead tbody tfoot tr th td a img figure figcaption'.split(' '));
+const allowed = new Set('p div span article section header footer main aside nav h1 h2 h3 h4 h5 h6 b strong i em u s small sub sup pre code blockquote br hr ul ol li table thead tbody tfoot tr th td a img figure figcaption'.split(' '));
 const removed = new Set('script style iframe object embed template noscript svg math form input button select textarea base link meta'.split(' '));
 
 function safeBody(html) {
@@ -449,10 +477,31 @@ function canEditVisually(html) {
   return doc.body.innerHTML === clean.innerHTML;
 }
 
+function updateVisualAvailability() {
+  const allowed = canEditVisually($('source').value);
+  const button = $('visual-tab');
+  button.disabled = !allowed;
+  button.title = allowed ? '' : '請使用原始碼模式保留互動、樣式及結構';
+  $('editor-mode-note').hidden = allowed;
+  return allowed;
+}
+
+$('copy-source').onclick = run(async () => {
+  try {
+    await navigator.clipboard.writeText($('source').value);
+    $('source-feedback').textContent = '已複製原始碼';
+  } catch {
+    $('source').focus();
+    $('source').select();
+    $('source-feedback').textContent = '請按 Ctrl+C 或 Cmd+C 複製已選取的原始碼';
+  }
+});
+
 function setEditorTab(mode) {
   tab = mode;
   $('visual-wrap').hidden = mode !== 'visual';
   $('source-wrap').hidden = mode !== 'source';
+  $('source-tools').hidden = mode !== 'source';
   if (mode === 'source') queuePreview();
   $('visual-tab').setAttribute('aria-pressed', mode === 'visual');
   $('source-tab').setAttribute('aria-pressed', mode === 'source');
@@ -464,7 +513,10 @@ function showTab(mode) {
     $('editor-mode-note').hidden = false;
     return;
   }
-  if (mode === 'source' && visualDirty) $('source').value = visualHTML();
+  if (mode === 'source' && visualDirty) {
+    $('source').value = visualHTML();
+    updateVisualAvailability();
+  }
   if (mode === 'visual') {
     $('visual').replaceChildren(safeBody($('source').value));
     visualDirty = false;
@@ -494,8 +546,9 @@ function edit(book, mode) {
   $('cover-color').value = book.coverColor ?? '';
   editorBaseline = {title: book.title, html, tags: $('book-tags').value, coverColor: $('cover-color').value};
   visualDirty = false;
-  const visual = canEditVisually(html);
-  $('editor-mode-note').hidden = visual;
+  const visual = updateVisualAvailability();
+  $('book-history').hidden = !snapshots(book).length;
+  $('source-feedback').textContent = '';
   setEditorTab('source');
   if (mode !== 'source' && visual) showTab('visual');
   $('editor').showModal();
@@ -569,9 +622,14 @@ document.addEventListener('keydown', event => {
     if (!submit.disabled) form.requestSubmit(submit);
     return;
   }
-  if ($('library').hidden || document.querySelector('dialog[open]') || event.altKey) return;
+  if (document.querySelector('dialog[open]') || event.altKey) return;
   const shortcut = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k';
-  if (!shortcut && (event.key !== '/' || event.ctrlKey || event.metaKey || event.target.closest?.('input, textarea, select, [contenteditable]'))) return;
+  if (shortcut) {
+    event.preventDefault();
+    run(openCommands)();
+    return;
+  }
+  if ($('library').hidden || event.key !== '/' || event.ctrlKey || event.metaKey || event.target.closest?.('input, textarea, select, [contenteditable]')) return;
   event.preventDefault();
   $('search').focus();
 });
@@ -583,26 +641,50 @@ $('files').onchange = run(async () => {
   await importFiles(selected);
 });
 
-for (const type of ['dragover', 'drop']) {
-  window.addEventListener(type, run(async event => {
-    if ($('library').hidden || document.querySelector('dialog[open]') || !event.dataTransfer.types.includes('Files')) return;
-    event.preventDefault();
-    $('drop-hint').hidden = type === 'drop';
-    if (type === 'dragover') event.dataTransfer.dropEffect = 'copy';
-    else await importFiles([...event.dataTransfer.files]);
-  }));
+let dragDepth = 0;
+const fileDrag = event => !$('library').hidden && !document.querySelector('dialog[open]') && event.dataTransfer?.types.includes('Files');
+window.addEventListener('dragenter', event => {
+  if (!fileDrag(event)) return;
+  event.preventDefault();
+  dragDepth++;
+  $('drop-hint').hidden = false;
+});
+window.addEventListener('dragover', event => {
+  if (!fileDrag(event)) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'copy';
+  $('drop-hint').hidden = false;
+});
+window.addEventListener('dragleave', () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) $('drop-hint').hidden = true;
+});
+window.addEventListener('drop', run(async event => {
+  dragDepth = 0;
+  $('drop-hint').hidden = true;
+  if (!fileDrag(event)) return;
+  event.preventDefault();
+  await importFiles([...event.dataTransfer.files]);
+}));
+
+function importedBook(text, fallback) {
+  const cleaned = text.replace(/^\s*```(?:html)?\s*\n([\s\S]*?)\n```\s*$/i, '$1');
+  if (!/<(?:!doctype\s|[a-z][\w:-]*(?:\s|\/?>))/i.test(cleaned)) {
+    const pre = document.createElement('pre');
+    pre.textContent = cleaned;
+    return {...fresh(), title: fallback.slice(0, 160), html: pre.outerHTML};
+  }
+  const doc = new DOMParser().parseFromString(cleaned, 'text/html');
+  return {...fresh(), title: (doc.title.trim() || fallback).slice(0, 160), html: cleaned};
 }
-window.addEventListener('dragleave', event => { if (!event.relatedTarget) $('drop-hint').hidden = true; });
 
 async function importFiles(selected) {
   const books = [];
   const rejected = [];
   for (const file of selected) {
-    if (!/\.html?$/i.test(file.name)) { rejected.push(file.name); continue; }
-    const html = await file.text();
-    const doc = new DOMParser().parseFromString(html, 'text/html');
-    const title = (doc.title.trim() || file.name.replace(/\.html?$/i, '') || '未命名').slice(0, 160);
-    books.push({...fresh(), html, title, updated: new Date().toISOString()});
+    if (!/\.(?:html?|txt)$/i.test(file.name)) { rejected.push(file.name); continue; }
+    const book = importedBook(await file.text(), file.name.replace(/\.(?:html?|txt)$/i, '') || '未命名');
+    books.push({...book, updated: new Date().toISOString()});
   }
   if (books.length) {
     await write(books);
@@ -638,6 +720,9 @@ $('edit-form').onsubmit = run(async event => {
     const html = tab === 'visual' && visualDirty ? visualHTML() : $('source').value;
     if (!title) throw new Error('請輸入書名');
     const book = {...current, title, html, tags: parseTags($('book-tags').value), coverColor: $('cover-color').value};
+    if (current.updated && (title !== current.title || html !== current.html)) {
+      book.snapshots = [{title: current.title, html: current.html, updated: current.updated}, ...snapshots(current)].slice(0, 5);
+    }
     if (book.visibility !== 'private' && (book.title !== current.title || book.html !== current.html)) await publish(book);
     await save(book);
     $('editor').close();
@@ -769,12 +854,12 @@ window.addEventListener('focus', () => { updateBackupStatus(); });
 
 const reader = $('reader');
 const fullscreen = $('reading-fullscreen');
-if (document.fullscreenEnabled && reader.requestFullscreen) {
-  fullscreen.hidden = false;
-  fullscreen.onclick = run(async () => {
+fullscreen.hidden = false;
+fullscreen.onclick = run(async () => {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
-      else await document.documentElement.requestFullscreen();
+      else if (document.fullscreenEnabled && document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
+      else throw new Error('fullscreen unavailable');
     } catch {
       throw new Error('此瀏覽器目前無法切換全螢幕');
     }
@@ -782,7 +867,6 @@ if (document.fullscreenEnabled && reader.requestFullscreen) {
   document.addEventListener('fullscreenchange', () => {
     fullscreen.textContent = document.fullscreenElement ? '離開全螢幕' : '全螢幕';
   });
-}
 
 $('reader-back').href = libraryLink().href;
 $('reader-edit').onclick = () => edit(readingBook);
@@ -790,6 +874,17 @@ $('reader-source').onclick = () => edit(readingBook, 'source');
 $('reader-download').onclick = () => download(readingBook);
 $('reader-share').onclick = () => openShare(readingBook);
 $('reader-duplicate').onclick = run(() => duplicate(readingBook));
+$('reading-clean').onclick = () => {
+  if (!readingBook) return;
+  const html = frameHTML(readingBook.html, readingStyle(), false);
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([html], {type: 'text/html;charset=utf-8'}));
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  notify('已開啟純淨檢視，可使用瀏覽器列印或另存 PDF');
+};
 $('reader-tools').addEventListener('click', event => {
   if (event.target.closest('nav button, nav a')) $('reader-tools').open = false;
 });
@@ -797,11 +892,12 @@ document.addEventListener('pointerdown', event => {
   if (!$('reader-tools').contains(event.target)) $('reader-tools').open = false;
 });
 
-function frameHTML(html, style = '') {
+function frameHTML(html, style = '', interactive = true) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const policy = doc.createElement('meta');
   policy.httpEquiv = 'Content-Security-Policy';
-  policy.content = "default-src 'none'; img-src https: data: blob:; style-src 'unsafe-inline' https:; font-src https: data:; media-src https: data: blob:; base-uri 'none'; form-action 'none'; script-src 'unsafe-inline' https: blob:; worker-src blob:";
+  policy.content = "default-src 'none'; img-src https: data: blob:; style-src 'unsafe-inline' https:; font-src https: data:; media-src https: data: blob:; base-uri 'none'; form-action 'none'" +
+    (interactive ? "; script-src 'unsafe-inline' https: blob:; worker-src blob:" : "; script-src 'none'");
   doc.querySelectorAll('base, meta[http-equiv="refresh" i], meta[name="referrer" i], a[ping]').forEach(element => {
     if (element.matches('a')) element.removeAttribute('ping'); else element.remove();
   });
@@ -886,15 +982,23 @@ function queuePreview() {
   }, 180);
 }
 
-$('source').addEventListener('input', queuePreview);
+let editorValidationTimer;
+$('source').addEventListener('input', () => {
+  clearTimeout(editorValidationTimer);
+  editorValidationTimer = setTimeout(updateVisualAvailability, 200);
+  $('source-feedback').textContent = '';
+  queuePreview();
+});
 $('source').addEventListener('scroll', updateSourceScroll);
 $('editor').addEventListener('close', () => {
   clearTimeout(previewTimer);
+  clearTimeout(editorValidationTimer);
   $('source-preview').removeAttribute('srcdoc');
 });
 
 function showBook(book, local = false) {
   readingBook = book;
+  $('reading-clean').disabled = false;
   for (const id of ['reader-edit', 'reader-source', 'reader-download', 'reader-share', 'reader-duplicate', 'reader-new-tab']) $(id).hidden = !local;
   if (local) {
     const books = visibleBooks();
@@ -921,6 +1025,7 @@ async function showRoute() {
   $('library').hidden = true;
   document.body.classList.add('reading');
   reader.hidden = false;
+  $('reading-clean').disabled = true;
   $('reading-status').textContent = '正在載入書頁…';
   try {
     if (local) {
@@ -956,4 +1061,160 @@ $('install').onclick = async () => {
   $('install').hidden = true;
 };
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(console.error);
+
+function snapshots(book) {
+  if (!Array.isArray(book.snapshots)) return [];
+  return book.snapshots.filter(entry => entry && typeof entry.title === 'string' &&
+    typeof entry.html === 'string' && Number.isFinite(Date.parse(entry.updated))).slice(0, 5);
+}
+
+$('book-history').onclick = () => {
+  const versions = snapshots(current).map(entry => action(new Date(entry.updated).toLocaleString('zh-TW') + ' · ' + entry.title, () => {
+    $('book-title').value = entry.title;
+    $('source').value = entry.html;
+    visualDirty = false;
+    updateVisualAvailability();
+    setEditorTab('source');
+    $('history-dialog').close();
+  }));
+  $('history-versions').replaceChildren(...versions);
+  $('history-dialog').showModal();
+};
+
+function refreshTagManagement() {
+  const tags = [...new Set(loggedBooks.filter(book => !book.deleted).flatMap(tagsOf))].sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+  $('managed-tag').replaceChildren(...tags.map(tag => new Option(tag, tag)));
+  $('tag-delete').disabled = $('tag-rename').disabled = !tags.length;
+}
+
+$('manage-tags').onclick = () => {
+  refreshTagManagement();
+  $('managed-tag-name').value = '';
+  $('tag-status').textContent = $('managed-tag').options.length ? '' : '書庫目前沒有標籤。';
+  $('tag-management').showModal();
+};
+
+async function changeTag(replacement) {
+  const original = $('managed-tag').value;
+  if (!original || replacement === original) return;
+  const books = (await records()).filter(book => !book.deleted && tagsOf(book).includes(original));
+  const updated = new Date().toISOString();
+  const changed = books.map(book => {
+    const tags = tagsOf(book).map(tag => tag === original ? replacement : tag).filter(Boolean);
+    return {...book, tags: [...new Set(tags)], updated};
+  });
+  await write(changed);
+  const active = $('tag-filter').value === original;
+  if (active) {
+    const locationUrl = new URL(location.href);
+    if (replacement) locationUrl.searchParams.set('tag', replacement);
+    else locationUrl.searchParams.delete('tag');
+    history.replaceState(null, '', locationUrl);
+    $('tag-filter').value = '';
+  }
+  await refresh();
+  refreshTagManagement();
+  $('managed-tag-name').value = '';
+  $('tag-status').textContent = '已更新 ' + changed.length + ' 本書頁的標籤。';
+  scheduleBackup();
+}
+
+$('tag-form').onsubmit = run(async event => {
+  event.preventDefault();
+  const value = $('managed-tag-name').value.trim();
+  if (!value || /[,，]/.test(value)) {
+    $('tag-status').textContent = '請輸入一個標籤名稱。';
+    return;
+  }
+  await changeTag(value);
+});
+$('tag-delete').onclick = run(() => changeTag(''));
+
+function exportHTML(books) {
+  if (!books.length) throw new Error('沒有可匯出的書頁');
+  downloadFile(htmlArchive(books), 'application/zip', 'pagekeep-html.zip');
+}
+$('export-html').onclick = run(async () => exportHTML((await records()).filter(book => !book.deleted)));
+$('batch-export-html').onclick = run(() => exportHTML(batchBooks()));
+
+async function savePasted(text) {
+  if (!text.trim()) throw new Error('請先貼上 HTML');
+  const book = importedBook(text, '貼上的書頁');
+  await save(book);
+  location.href = localLink(book);
+}
+
+function showPasteDialog() {
+  $('paste-source').value = '';
+  $('paste-dialog').showModal();
+}
+
+$('paste-html').onclick = run(async () => {
+  let text = '';
+  try { text = await navigator.clipboard.readText(); }
+  catch { showPasteDialog(); return; }
+  if (!text.trim()) { showPasteDialog(); return; }
+  await savePasted(text);
+});
+$('paste-form').onsubmit = run(async event => {
+  event.preventDefault();
+  const saveButton = event.submitter;
+  saveButton.disabled = true;
+  try { await savePasted($('paste-source').value); }
+  finally { saveButton.disabled = false; }
+});
+
+function goToLibrary(search) {
+  const url = libraryLink();
+  if (search !== undefined) {
+    if (search) url.searchParams.set('q', search);
+    else url.searchParams.delete('q');
+  }
+  location.href = url.href;
+}
+
+function renderCommands() {
+  const q = $('command-search').value.trim().toLocaleLowerCase();
+  const routeIsReader = !$('reader').hidden;
+  const choices = [
+    ['搜尋書庫', () => routeIsReader ? goToLibrary(q) : $('search').focus()],
+    ['切換深色主題', () => {
+      $('app-theme').value = $('app-theme').value === 'dark' ? 'paper' : 'dark';
+      $('app-theme').onchange();
+    }],
+    ['書庫設定', () => $('library-settings').onclick()],
+    ['匯入 HTML', () => $('files').click()],
+    ['貼上 HTML', showPasteDialog],
+    ['匯出整庫 JSON', () => $('export-library').onclick()]
+  ].filter(([label]) => !q || label.toLocaleLowerCase().includes(q));
+  const books = loggedBooks.filter(book => !book.deleted && book.title.toLocaleLowerCase().includes(q)).slice(0, 20);
+  const items = [...choices, ...books.map(book => ['閱讀 ' + book.title, () => { location.href = localLink(book); }])];
+  $('command-results').replaceChildren(...items.map(([label, handler]) => action(label, () => {
+    $('command-dialog').close();
+    return handler();
+  })));
+  if (!items.length) $('command-results').textContent = '找不到相符的指令或書頁。';
+}
+
+async function openCommands() {
+  if ($('reader').hidden || !loggedBooks.length) loggedBooks = await records();
+  $('command-search').value = '';
+  renderCommands();
+  $('command-dialog').showModal();
+  $('command-search').focus();
+}
+$('command-search').oninput = renderCommands;
+$('command-search').onkeydown = event => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    $('command-results').querySelector('button')?.click();
+  }
+};
+
+document.addEventListener('pointerdown', event => {
+  for (const menu of document.querySelectorAll('.book-more[open]')) {
+    if (!menu.contains(event.target)) menu.open = false;
+  }
+});
+
 run(showRoute)();
