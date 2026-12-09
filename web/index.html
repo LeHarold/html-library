@@ -9,33 +9,45 @@
 <link rel="icon" href="./icon.svg">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./style.css?v=7">
 <script defer src="./config.js"></script>
-<script type="module" src="./app.js?v=5"></script>
+<script type="module" src="./app.js?v=7"></script>
 </head>
 <body>
-<header class="top"><a class="brand" href="./"><span class="logo">▤</span><span>藏頁 <small>PAGEKEEP</small></span></a><div class="top-actions"><button id="install" hidden>安裝</button><button id="cloud">☁　Google Drive</button></div></header>
+<header class="top"><a class="brand" href="./"><span class="logo">▤</span><span>藏頁 <small>PAGEKEEP</small></span></a><div class="top-actions"><button id="install" hidden>安裝</button><button id="library-settings" type="button">書庫設定</button><button id="cloud">☁　Google Drive</button></div></header>
 <main>
 <section id="library">
 <div class="intro"><div><p class="eyebrow">PAGEKEEP / LIBRARY</p><h1>我的書庫</h1><p class="muted">收藏、編輯與分享你的 HTML 書頁。</p></div><div class="actions"><button id="import">↑　匯入 HTML</button><button id="new" class="primary">＋　新增書頁</button></div></div>
 <input type="file" id="files" accept=".html,.htm,text/html" multiple hidden>
-<div class="shelf-head"><h2>所有書頁 <span id="count"></span></h2><div class="filters"><input type="search" id="search" aria-label="搜尋書頁" placeholder="搜尋書頁…"><select id="sort" aria-label="排序"><option value="recent">最近編輯</option><option value="title">書名排序</option></select></div></div>
+<div class="shelf-head"><h2>所有書頁 <span id="count"></span></h2><div class="filters"><input type="search" id="search" aria-label="搜尋書頁" placeholder="搜尋書頁…"><select id="tag-filter" aria-label="標籤"><option value="">所有標籤</option></select><button id="favorites-filter" type="button" aria-pressed="false">最愛</button><select id="sort" aria-label="排序"><option value="recent">最近編輯</option><option value="title">書名排序</option></select></div></div>
+<div class="library-actions"><button id="view-mode" type="button" aria-pressed="false">清單檢視</button><button id="select-books" type="button" aria-pressed="false">多選</button></div>
+<div id="batch-bar" class="library-actions" hidden><p id="selected-count" role="status"></p><button id="select-visible" type="button">全選結果</button><button id="batch-export" type="button">匯出所選</button><button id="batch-tags" type="button">加標籤</button><button id="batch-delete" type="button">刪除所選</button></div>
 <div id="books" class="books"></div>
 <p id="drop-hint" hidden>放開以匯入 HTML 書頁</p>
 </section>
-<section id="reader" hidden><div class="reader-head"><a id="reader-back" class="reader-link" href="./">← 書庫</a><h1 id="reading-title">閱讀</h1><button id="reading-fullscreen" hidden>全螢幕</button><button id="reader-login" hidden>使用 Google 登入</button></div><details id="reader-tools" hidden><summary>書頁操作</summary><nav aria-label="書頁操作">
-<button id="reader-edit" type="button">編輯</button><button id="reader-source" type="button">原始碼</button><button id="reader-download" type="button">下載</button><button id="reader-share" type="button">分享</button><a id="reader-new-tab" class="reader-link" target="_blank" rel="noopener">新分頁</a><a id="reader-prev" class="reader-link" hidden>上一頁</a><a id="reader-next" class="reader-link" hidden>下一頁</a>
-</nav><p class="muted">沙盒閱讀停用表單送出與彈出視窗。</p></details><p id="reading-status" role="status"></p><iframe id="reading-frame" title="書頁內容" sandbox="" hidden></iframe></section>
+<section id="reader" aria-label="書頁閱讀器" hidden>
+<div class="reader-head">
+<a id="reader-back" class="reader-link" href="./">← 書庫</a>
+<button id="reading-fullscreen" hidden type="button">全螢幕</button>
+<button id="reader-login" hidden type="button">Google 登入</button>
+<details id="reader-tools"><summary>操作</summary><nav aria-label="書頁操作" aria-describedby="reader-sandbox-note">
+<button id="reader-edit" type="button">編輯</button><button id="reader-source" type="button">原始碼</button><button id="reader-download" type="button">下載</button><button id="reader-share" type="button">分享</button><button id="reader-duplicate" type="button">複製一份</button><a id="reader-new-tab" class="reader-link" target="_blank" rel="noopener">新分頁</a><a id="reader-prev" class="reader-link" hidden>上一頁</a><a id="reader-next" class="reader-link" hidden>下一頁</a><button id="reading-settings" type="button">閱讀設定</button>
+</nav><p id="reader-sandbox-note" class="visually-hidden">沙盒停用表單送出與彈出視窗。</p></details>
+</div><p id="reading-status" role="status"></p><iframe id="reading-frame" title="書頁內容" sandbox="" hidden></iframe></section>
 </main>
 <footer><span>藏頁 · HTML 書庫</span><span id="summary">本機儲存</span></footer>
-<p id="notice" role="status" hidden></p>
+<div id="notice" hidden><span id="notice-message" role="status"></span><button id="undo-delete" type="button" hidden>復原</button></div>
 <dialog id="editor" aria-labelledby="editor-title">
 <form id="edit-form"><div class="dialog-head"><h2 id="editor-title">編輯書頁</h2><button type="button" data-close aria-label="關閉">×</button></div>
 <label>書名<input id="book-title" required maxlength="160"></label>
+<div class="editor-metadata"><label>標籤<input id="book-tags" placeholder="以逗號分隔"></label><label>封面色<select id="cover-color"><option value="">自動</option><option value="0">苔綠</option><option value="1">陶褐</option><option value="2">霧藍</option><option value="3">莓紫</option><option value="4">松綠</option><option value="5">焦糖</option></select></label></div>
 <div class="tabs"><button type="button" id="visual-tab" aria-pressed="true">視覺編輯</button><button type="button" id="source-tab" aria-pressed="false">HTML 原始碼</button></div>
 <p id="editor-mode-note" class="muted" role="status" hidden>這份 HTML 含有視覺編輯無法保留的結構、樣式或互動。請在原始碼模式編輯。</p>
 <div id="visual-wrap"><div class="format" aria-label="文字格式"><button type="button" data-format="bold"><b>B</b></button><button type="button" data-format="italic"><i>I</i></button><button type="button" data-format="formatBlock" data-value="h2">標題</button><button type="button" data-format="insertUnorderedList">項目清單</button></div><div id="visual" contenteditable="true" role="textbox" aria-multiline="true" aria-label="視覺編輯內容"></div></div>
-<textarea id="source" aria-label="HTML 原始碼" spellcheck="false" hidden></textarea>
+<div id="source-wrap" hidden>
+<div class="source-code"><pre id="source-lines" aria-hidden="true"></pre><div class="source-stack"><pre id="source-highlight" aria-hidden="true"></pre><textarea id="source" aria-label="HTML 原始碼" spellcheck="false" wrap="off"></textarea></div></div>
+<iframe id="source-preview" title="HTML 即時預覽" sandbox="allow-scripts"></iframe>
+</div>
 <div class="dialog-actions"><button type="button" data-close>取消</button><button class="primary" type="submit">儲存書頁</button></div></form>
 </dialog>
 <dialog id="editor-discard" aria-labelledby="discard-title">
@@ -48,5 +60,19 @@
 <label id="emails-label" hidden>讀者的 Google 帳號<textarea id="emails" placeholder="每行一個電子郵件地址"></textarea></label><label id="link-label" hidden>閱讀連結<input id="share-url" readonly></label>
 <div class="dialog-actions"><button id="copy" type="button" hidden>複製連結</button><button id="share-save" type="submit" class="primary">儲存權限</button></div></form></dialog>
 <dialog id="backup"><div class="dialog-head"><h2>Google Drive 備份</h2><button type="button" data-close aria-label="關閉">×</button></div><p id="backup-status" class="muted"></p><label class="check"><input id="auto" type="checkbox"> 開啟自動備份</label><div class="dialog-actions"><button id="restore">合併雲端備份</button><button id="sync">立即備份</button><button id="connect" class="primary">連接 Google</button></div></dialog>
+<dialog id="catalog-settings" aria-labelledby="catalog-settings-title">
+<div class="dialog-head"><h2 id="catalog-settings-title">書庫設定</h2><button type="button" data-close aria-label="關閉">×</button></div>
+<label>書庫主題<select id="app-theme"><option value="paper">紙本</option><option value="warm">暖黃</option><option value="dark">深色</option></select></label>
+<p id="storage-total" role="status"></p><p id="storage-quota" class="muted"></p><ol id="storage-largest"></ol>
+<div class="dialog-actions"><button id="export-library" type="button">匯出整庫 JSON</button><button id="import-library" type="button">合併 JSON 備份</button><input id="backup-file" type="file" accept=".json,application/json" hidden></div>
+</dialog>
+<dialog id="reader-settings" aria-labelledby="reader-settings-title">
+<div class="dialog-head"><h2 id="reader-settings-title">閱讀設定</h2><button type="button" data-close aria-label="關閉">×</button></div>
+<label>書頁排版<select id="reader-theme"><option value="original">原始版面</option><option value="paper">紙本</option><option value="warm">暖黃</option><option value="dark">深色</option></select></label>
+<div id="reading-typography"><label>字級<input id="reader-font" type="range" min="14" max="28" value="18"></label><label>行距<input id="reader-leading" type="range" min="1.2" max="2.2" step="0.1" value="1.6"></label><label>閱讀寬度<input id="reader-width" type="range" min="40" max="100" value="72"></label></div>
+</dialog>
+<dialog id="batch-tag-dialog" aria-labelledby="batch-tag-title"><form id="batch-tag-form">
+<div class="dialog-head"><h2 id="batch-tag-title">加標籤</h2><button type="button" data-close aria-label="關閉">×</button></div>
+<label>標籤<input id="batch-tag-value" placeholder="以逗號分隔" required></label><div class="dialog-actions"><button type="submit" class="primary">套用</button></div></form></dialog>
 </body>
 </html>
