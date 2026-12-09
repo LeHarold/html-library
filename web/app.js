@@ -488,7 +488,8 @@ function updateVisualAvailability() {
 
 $('copy-source').onclick = run(async () => {
   try {
-    await navigator.clipboard.writeText($('source').value);
+    const html = current.updated && $('source').value === editorBaseline.html ? current.html : $('source').value;
+    await navigator.clipboard.writeText(html);
     $('source-feedback').textContent = '已複製原始碼';
   } catch {
     $('source').focus();
@@ -544,7 +545,7 @@ function edit(book, mode) {
   $('source').value = html;
   $('book-tags').value = tagsOf(book).join(', ');
   $('cover-color').value = book.coverColor ?? '';
-  editorBaseline = {title: book.title, html, tags: $('book-tags').value, coverColor: $('cover-color').value};
+  editorBaseline = {title: book.title, html: $('source').value, tags: $('book-tags').value, coverColor: $('cover-color').value};
   visualDirty = false;
   const visual = updateVisualAvailability();
   $('book-history').hidden = !snapshots(book).length;
@@ -717,7 +718,8 @@ $('edit-form').onsubmit = run(async event => {
   submit.disabled = true;
   try {
     const title = $('book-title').value.trim();
-    const html = tab === 'visual' && visualDirty ? visualHTML() : $('source').value;
+    const draft = tab === 'visual' && visualDirty ? visualHTML() : $('source').value;
+    const html = current.updated && draft === editorBaseline.html ? current.html : draft;
     if (!title) throw new Error('請輸入書名');
     const book = {...current, title, html, tags: parseTags($('book-tags').value), coverColor: $('cover-color').value};
     if (current.updated && (title !== current.title || html !== current.html)) {
