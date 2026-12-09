@@ -38,6 +38,11 @@
 <textarea id="source" aria-label="HTML 原始碼" spellcheck="false" hidden></textarea>
 <div class="dialog-actions"><button type="button" data-close>取消</button><button class="primary" type="submit">儲存書頁</button></div></form>
 </dialog>
+<dialog id="editor-discard" aria-labelledby="discard-title">
+<div class="dialog-head"><h2 id="discard-title">尚有未儲存的變更</h2></div>
+<p>放棄變更並關閉編輯器？</p>
+<div class="dialog-actions"><button type="button" data-close autofocus>繼續編輯</button><button type="button" id="discard-edits">放棄變更</button></div>
+</dialog>
 <dialog id="sharing"><form id="share-form"><div class="dialog-head"><h2>分享設定</h2><button type="button" data-close aria-label="關閉">×</button></div>
 <p id="share-description" class="muted"></p><p id="share-hint" class="muted"></p><p id="share-status" role="status"></p><button id="share-connect" type="button" hidden>登入 Google</button><label>閱讀權限<select id="visibility"><option value="private">私人</option><option value="link">知道連結的人</option><option value="restricted">指定 Google 帳號</option></select></label>
 <label id="emails-label" hidden>讀者的 Google 帳號<textarea id="emails" placeholder="每行一個電子郵件地址"></textarea></label><label id="link-label" hidden>閱讀連結<input id="share-url" readonly></label>
