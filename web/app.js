@@ -876,16 +876,13 @@ $('reader-source').onclick = () => edit(readingBook, 'source');
 $('reader-download').onclick = () => download(readingBook);
 $('reader-share').onclick = () => openShare(readingBook);
 $('reader-duplicate').onclick = run(() => duplicate(readingBook));
-$('reading-clean').onclick = () => {
-  if (!readingBook) return;
+$('reading-clean').onclick = event => {
+  if (!readingBook) { event.preventDefault(); return; }
   const html = frameHTML(readingBook.html, readingStyle(), false);
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([html], {type: 'text/html;charset=utf-8'}));
-  link.target = '_blank';
-  link.rel = 'noopener noreferrer';
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-  notify('已開啟純淨檢視，可使用瀏覽器列印或另存 PDF');
+  const url = URL.createObjectURL(new Blob([html], {type: 'text/html;charset=utf-8'}));
+  event.currentTarget.href = url;
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  notify('可在純淨分頁使用瀏覽器列印或另存 PDF');
 };
 $('reader-tools').addEventListener('click', event => {
   if (event.target.closest('nav button, nav a')) $('reader-tools').open = false;
@@ -1000,7 +997,7 @@ $('editor').addEventListener('close', () => {
 
 function showBook(book, local = false) {
   readingBook = book;
-  $('reading-clean').disabled = false;
+  $('reading-clean').hidden = false;
   for (const id of ['reader-edit', 'reader-source', 'reader-download', 'reader-share', 'reader-duplicate', 'reader-new-tab']) $(id).hidden = !local;
   if (local) {
     const books = visibleBooks();
@@ -1027,7 +1024,7 @@ async function showRoute() {
   $('library').hidden = true;
   document.body.classList.add('reading');
   reader.hidden = false;
-  $('reading-clean').disabled = true;
+  $('reading-clean').hidden = true;
   $('reading-status').textContent = '正在載入書頁…';
   try {
     if (local) {
