@@ -116,6 +116,7 @@ function visibleBooks() {
   const tag = $('tag-filter').value;
   const folder = $('folder-filter').value;
   $('rename-folder').hidden = !folder;
+  $('folder-export').hidden = !folder;
   const favoritesOnly = $('favorites-filter').getAttribute('aria-pressed') === 'true';
   const books = loggedBooks.filter(book => !book.deleted && (!favoritesOnly || book.favorite) &&
     (!tag || tagsOf(book).includes(tag)) && (!folder || book.folder === folder) && (!query || book.title.toLocaleLowerCase().includes(query) ||
@@ -491,6 +492,7 @@ function updateVisualAvailability() {
   const allowed = canEditVisually($('source').value);
   const button = $('visual-tab');
   button.disabled = !allowed;
+  button.setAttribute('aria-disabled', String(!allowed));
   button.title = allowed ? '' : '請使用原始碼模式保留互動、樣式及結構';
   $('editor-mode-note').hidden = allowed;
   return allowed;
@@ -553,6 +555,7 @@ function edit(book, mode) {
   const html = book.html || (book.updated ? '' : '<p></p>');
   $('book-title').value = book.title;
   $('source').value = html;
+  offlineHint($('editor-offline'), html);
   setFolderChoices($('book-folder'), book.folder || '');
   $('book-tags').value = tagsOf(book).join(', ');
   $('cover-color').value = book.coverColor ?? '';
@@ -592,7 +595,7 @@ $('discard-edits').onclick = () => {
   $('editor-discard').close();
   $('editor').close();
 };
-$('new').onclick = () => edit({...fresh(), folder: $('folder-filter').value});
+$('new').onclick = () => $('starter-dialog').showModal();
 
 function libraryLink() {
   const url = new URL('./', location.href);
@@ -869,7 +872,7 @@ window.addEventListener('focus', () => { updateBackupStatus(); });
 
 const reader = $('reader');
 const fullscreen = $('reading-fullscreen');
-fullscreen.hidden = false;
+fullscreen.hidden = !document.fullscreenEnabled || !document.documentElement.requestFullscreen;
 fullscreen.onclick = run(async () => {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
@@ -970,7 +973,12 @@ function queuePreview() {
     if (!$('editor').open || tab !== 'source') return;
     const source = $('source');
     const text = source.value;
-    $('source-preview').srcdoc = frameHTML(text);
+    const preview = $('preview-theme').getAttribute('aria-pressed') === 'true';
+    const dark = document.documentElement.dataset.theme === 'dark';
+    const warm = document.documentElement.dataset.theme === 'warm';
+    const palette = dark ? ['#26322a','#e8ebe5'] : warm ? ['#f3e5c7','#342b1c'] : ['#fffef9','#262d26'];
+    $('source-preview').srcdoc = frameHTML(text, preview ? 'html,body{background:' + palette[0] + ';color:' + palette[1] + '}' : '');
+    offlineHint($('editor-offline'), text);
     const painting = $('source-highlight');
     const overlay = text.length <= 262144;
     source.classList.toggle('syntax-overlay', overlay);
@@ -1009,6 +1017,9 @@ $('editor').addEventListener('close', () => {
 });
 
 function showBook(book, local = false) {
+  $('reading-book-name').textContent = book.title;
+  $('reader-history').hidden = !local || !snapshots(book).length;
+  offlineHint($('reader-offline'), book.html);
   readingBook = book;
   $('reading-clean').hidden = false;
   for (const id of ['reader-edit', 'reader-source', 'reader-download', 'reader-share', 'reader-duplicate', 'reader-new-tab']) $(id).hidden = !local;
@@ -1023,7 +1034,7 @@ function showBook(book, local = false) {
   }
   const frame = $('reading-frame');
   frame.setAttribute('sandbox', 'allow-scripts');
-  frame.srcdoc = frameHTML(book.html, readingStyle());
+  frame.srcdoc = readingDocument(book, local);
   frame.hidden = false;
   $('reading-status').textContent = '';
   $('reader-login').hidden = true;
@@ -1363,5 +1374,97 @@ const renameWatchedDestination = folderImport({
     scheduleBackup();
   }
 });
+
+$('mobile-tools').onclick = event => {
+  const button = event.currentTarget;
+  button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'));
+};
+$('watch-open').hidden = typeof window.showDirectoryPicker !== 'function';
+$('preview-theme').onclick = event => {
+  const button = event.currentTarget;
+  const follow = button.getAttribute('aria-pressed') !== 'true';
+  button.setAttribute('aria-pressed', String(follow));
+  button.textContent = follow ? '還原預覽原色' : '預覽底色跟隨主題';
+  queuePreview();
+};
+
+const starters = [
+  ['空白筆記', '<p></p>'],
+  ['文章排版', '<article><h1>文章標題</h1><p>引言</p><h2>小節</h2><p>正文</p><blockquote>引文</blockquote></article>'],
+  ['互動計數器', '<h1>計數器</h1><button onclick="this.nextElementSibling.value++">加一</button><input type="number" value="0" aria-label="計數">'],
+  ['簡報卡片', '<style>main{margin:15vh auto;max-width:35rem;padding:2rem;border:1px solid;border-radius:1rem;font-family:system-ui}</style><main><h1>簡報主題</h1><p>在這裡放入簡報摘要。</p></main>']
+];
+$('starter-options').append(...starters.map(([label, html]) => action(label, () => {
+  $('starter-dialog').close();
+  edit({...fresh(), html, folder: $('folder-filter').value});
+})));
+
+$('reader-history').onclick = () => {
+  edit(readingBook, 'source');
+  $('book-history').click();
+};
+const folderBooks = () => loggedBooks.filter(book => !book.deleted && book.folder === $('folder-filter').value);
+$('folder-export').onclick = () => {
+  $('folder-export-name').textContent = $('folder-filter').value + ' · ' + folderBooks().length + ' 本';
+  $('folder-zip').disabled = $('folder-json').disabled = !folderBooks().length;
+  $('folder-export-dialog').showModal();
+};
+$('folder-json').onclick = () => exportBooks(folderBooks(), 'pagekeep-folder');
+$('folder-zip').onclick = run(() => exportHTML(folderBooks()));
+
+function offlineHint(target, html) {
+  const parsed = new DOMParser().parseFromString(html, 'text/html');
+  const external = [...parsed.querySelectorAll('[src],[srcset],link[href],video[poster],object[data]')].some(node =>
+    ['src','srcset','href','poster','data'].some(key => {
+      const value = node.getAttribute(key)?.trim();
+      return value && !/^(?:data:|#)/i.test(value);
+    })) || /(?:url\(\s*|@import\s+)['"]?(?!data:|#)[^\s'")]+/i.test(html);
+  target.hidden = !external;
+  target.textContent = external ? '此頁引用外部或相對路徑資源，離線時部分內容可能無法顯示。' : '';
+}
+let readingSession;
+function turnPage(direction) {
+  const link = $(direction < 0 ? 'reader-prev' : 'reader-next');
+  if (!link.hidden && link.href) location.href = link.href;
+}
+window.addEventListener('keydown', event => {
+  if ($('reader').hidden || document.querySelector('dialog[open]') || !event.altKey || !['ArrowLeft','ArrowRight'].includes(event.key)) return;
+  event.preventDefault();
+  turnPage(event.key === 'ArrowLeft' ? -1 : 1);
+});
+window.addEventListener('message', event => {
+  if (!readingSession || event.source !== $('reading-frame').contentWindow ||
+      event.data?.pagekeep !== readingSession.token) return;
+  if (event.data.direction === -1 || event.data.direction === 1) {
+    if (!document.querySelector('dialog[open]')) turnPage(event.data.direction);
+  } else if (Number.isFinite(event.data.y) && event.data.y >= 0) {
+    try { localStorage.setItem(readingSession.key, String(Math.round(event.data.y))); } catch {}
+  }
+});
+function readingDocument(book, local) {
+  const html = frameHTML(book.html, readingStyle());
+  readingSession = undefined;
+  if (!local) return html;
+  const token = crypto.randomUUID();
+  const key = 'pagekeep-scroll-' + book.id;
+  readingSession = {token, key};
+  const saved = Math.max(0, Number(localStorage.getItem(key)) || 0);
+  const script = `<script>(() => {
+    const send = (data) => parent.postMessage({pagekeep: ${JSON.stringify(token)}, ...data}, '*');
+    let timer;
+    addEventListener('scroll', () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => send({y: scrollY}), 120);
+    }, {passive:true});
+    addEventListener('keydown', event => {
+      if (!event.altKey || !['ArrowLeft','ArrowRight'].includes(event.key)) return;
+      event.preventDefault();
+      send({y:scrollY});
+      send({direction:event.key === 'ArrowLeft' ? -1 : 1});
+    });
+    addEventListener('load', () => requestAnimationFrame(() => scrollTo(0, ${Number.isFinite(saved) ? saved : 0})));
+  })();</script>`;
+  return html.replace(/<\/head>/i, () => script + '</head>');
+}
 
 run(showRoute)();
