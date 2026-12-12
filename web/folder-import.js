@@ -75,7 +75,9 @@ export function folderImport({elements, setChoices, existingKeys, addBook, onImp
           const file = await entry.getFile();
           const text = await file.text();
           if (changing || config?.active?.id !== active.id) break;
-          if (await addBook(id, text, name.replace(/\.html?$/i, ''), active.folder)) imported++;
+          const destination = (await settings())?.active;
+          if (changing || destination?.id !== active.id) break;
+          if (await addBook(id, text, name.replace(/\.html?$/i, ''), destination.folder)) imported++;
         } catch (error) {
           if (error.name !== 'NotFoundError') throw error;
         }
@@ -148,4 +150,12 @@ export function folderImport({elements, setChoices, existingKeys, addBook, onImp
     setInterval(() => check(), interval);
     document.addEventListener('visibilitychange', () => check());
   }
+  return async (previous, name) => {
+    if (!settings) return;
+    const saved = await settings();
+    if (saved?.active?.folder !== previous) return;
+    config = {...saved, active: {...saved.active, folder: name}};
+    await settings(config);
+    if (dialog.open) setChoices(folder, name);
+  };
 }
