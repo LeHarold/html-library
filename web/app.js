@@ -907,7 +907,7 @@ document.addEventListener('pointerdown', event => {
   if (!$('reader-tools').contains(event.target)) $('reader-tools').open = false;
 });
 
-function frameHTML(html, style = '', interactive = true) {
+function frameHTML(html, style = '', interactive = true, bridge = '') {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const policy = doc.createElement('meta');
   policy.httpEquiv = 'Content-Security-Policy';
@@ -924,6 +924,11 @@ function frameHTML(html, style = '', interactive = true) {
     const settings = doc.createElement('style');
     settings.textContent = style;
     doc.head.append(settings);
+  }
+  if (bridge) {
+    const script = doc.createElement('script');
+    script.textContent = bridge;
+    doc.head.append(script);
   }
   return (doc.doctype ? new XMLSerializer().serializeToString(doc.doctype) : '') + doc.documentElement.outerHTML;
 }
@@ -1442,14 +1447,13 @@ window.addEventListener('message', event => {
   }
 });
 function readingDocument(book, local) {
-  const html = frameHTML(book.html, readingStyle());
   readingSession = undefined;
-  if (!local) return html;
+  if (!local) return frameHTML(book.html, readingStyle());
   const token = crypto.randomUUID();
   const key = 'pagekeep-scroll-' + book.id;
   readingSession = {token, key};
   const saved = Math.max(0, Number(localStorage.getItem(key)) || 0);
-  const script = `<script>(() => {
+  const script = `(() => {
     const send = (data) => parent.postMessage({pagekeep: ${JSON.stringify(token)}, ...data}, '*');
     let timer;
     addEventListener('scroll', () => {
@@ -1463,8 +1467,8 @@ function readingDocument(book, local) {
       send({direction:event.key === 'ArrowLeft' ? -1 : 1});
     });
     addEventListener('load', () => requestAnimationFrame(() => scrollTo(0, ${Number.isFinite(saved) ? saved : 0})));
-  })();</script>`;
-  return html.replace(/<\/head>/i, () => script + '</head>');
+  })();`;
+  return frameHTML(book.html, readingStyle(), true, script);
 }
 
 run(showRoute)();
