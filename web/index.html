@@ -11,7 +11,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="stylesheet" href="./style.css?v=11">
 <script defer src="./config.js"></script>
-<script type="module" src="./app.js?v=11"></script>
+<script type="module" src="./app.js?v=12"></script>
 </head>
 <body>
 <header class="top"><a class="brand" href="./"><span class="logo">▤</span><span>藏頁 <small>PAGEKEEP</small></span></a><div class="top-actions"><button id="install" hidden>安裝</button><button id="library-settings" type="button">書庫設定</button><button id="cloud">☁　Google Drive</button></div></header>
@@ -19,7 +19,7 @@
 <section id="library">
 <div class="intro"><div><p class="eyebrow">PAGEKEEP / LIBRARY</p><h1>我的書庫</h1><p class="muted">收藏、編輯與分享你的 HTML 書頁。</p></div><div class="actions"><button id="import">↑　匯入 HTML</button><button id="paste-html" type="button">貼上 HTML</button><button id="new" class="primary">＋　新增書頁</button></div></div>
 <input type="file" id="files" accept=".html,.htm,.txt,text/html,text/plain" multiple hidden>
-<div class="shelf-head"><h2>所有書頁 <span id="count"></span></h2><div class="filters"><input type="search" id="search" aria-label="搜尋書頁" placeholder="搜尋書頁…"><select id="folder-filter" aria-label="資料夾"><option value="">所有資料夾</option></select><select id="tag-filter" aria-label="標籤"><option value="">所有標籤</option></select><button id="favorites-filter" type="button" aria-pressed="false">最愛</button><select id="sort" aria-label="排序"><option value="recent">最近編輯</option><option value="title">書名排序</option></select><button id="view-mode" type="button" aria-pressed="false">清單檢視</button><button id="new-folder" type="button">新增資料夾</button><button id="watch-open" type="button">本機自動匯入</button><button id="select-books" type="button" aria-pressed="false">多選</button></div></div>
+<div class="shelf-head"><h2>所有書頁 <span id="count"></span></h2><div class="filters"><input type="search" id="search" aria-label="搜尋書頁" placeholder="搜尋書頁…"><select id="folder-filter" aria-label="資料夾"><option value="">所有資料夾</option></select><select id="tag-filter" aria-label="標籤"><option value="">所有標籤</option></select><button id="favorites-filter" type="button" aria-pressed="false">最愛</button><select id="sort" aria-label="排序"><option value="recent">最近編輯</option><option value="title">書名排序</option></select><button id="view-mode" type="button" aria-pressed="false">清單檢視</button><button id="new-folder" type="button">新增資料夾</button><button id="rename-folder" type="button" hidden>重新命名資料夾</button><button id="watch-open" type="button">本機自動匯入</button><button id="select-books" type="button" aria-pressed="false">多選</button></div></div>
 <div id="batch-bar" class="library-actions" hidden><p id="selected-count" role="status"></p><button id="select-visible" type="button">全選結果</button><button id="batch-export" type="button">匯出所選</button><button id="batch-export-html" type="button">HTML ZIP</button><button id="batch-folder" type="button">移到資料夾</button><button id="batch-tags" type="button">加標籤</button><button id="batch-delete" type="button">刪除所選</button></div>
 <div id="books" class="books"></div>
 <p id="drop-hint" hidden>放開以匯入 HTML 書頁</p>
@@ -99,7 +99,7 @@
 </dialog>
 <dialog id="folder-dialog" aria-labelledby="folder-title"><form id="folder-form">
 <div class="dialog-head"><h2 id="folder-title">新增資料夾</h2><button type="button" data-close aria-label="關閉">×</button></div>
-<label>名稱<input id="folder-name" required maxlength="80"></label><div class="dialog-actions"><button type="submit" class="primary">建立</button></div>
+<label>名稱<input id="folder-name" required maxlength="80"></label><div class="dialog-actions"><button id="folder-submit" type="submit" class="primary">建立</button></div>
 </form></dialog>
 <dialog id="move-dialog" aria-labelledby="move-title"><form id="move-form">
 <div class="dialog-head"><h2 id="move-title">移到資料夾</h2><button type="button" data-close aria-label="關閉">×</button></div>
