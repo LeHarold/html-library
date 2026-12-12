@@ -1,4 +1,5 @@
 import {authorize, connected, driveConnected, driveBackup, uploadBackup, googleConfigured, shareConfigured, shareRequest} from './cloud.js';
+import {folderImport} from './folder-import.js';
 import {htmlArchive} from './html-zip.js';
 
 const $ = id => document.getElementById(id);
@@ -113,9 +114,10 @@ function highlightText(target, text, query) {
 function visibleBooks() {
   const query = $('search').value.trim().toLocaleLowerCase();
   const tag = $('tag-filter').value;
+  const folder = $('folder-filter').value;
   const favoritesOnly = $('favorites-filter').getAttribute('aria-pressed') === 'true';
   const books = loggedBooks.filter(book => !book.deleted && (!favoritesOnly || book.favorite) &&
-    (!tag || tagsOf(book).includes(tag)) && (!query || book.title.toLocaleLowerCase().includes(query) ||
+    (!tag || tagsOf(book).includes(tag)) && (!folder || book.folder === folder) && (!query || book.title.toLocaleLowerCase().includes(query) ||
       bookText(book).toLocaleLowerCase().includes(query)));
   const compare = $('sort').value === 'title' ?
     (a, b) => a.title.localeCompare(b.title, 'zh-Hant') : (a, b) => b.updated.localeCompare(a.updated);
@@ -134,7 +136,7 @@ function refreshTags() {
 function updateBatch() {
   $('batch-bar').hidden = !selecting;
   $('selected-count').textContent = '已選取 ' + selectedBooks.size + ' 本';
-  for (const id of ['batch-export', 'batch-export-html', 'batch-tags', 'batch-delete']) $(id).disabled = !selectedBooks.size;
+  for (const id of ['batch-export', 'batch-export-html', 'batch-folder', 'batch-tags', 'batch-delete']) $(id).disabled = !selectedBooks.size;
 }
 
 function drawBooks() {
@@ -146,7 +148,7 @@ function drawBooks() {
   if (!books.length) {
     const empty = document.createElement('p');
     empty.className = 'empty';
-    empty.textContent = query ? '找不到符合搜尋的書頁。' : '書庫目前是空的。新增書頁或匯入 HTML 開始收藏。';
+    empty.textContent = $('folder-filter').value ? '這個資料夾目前沒有符合條件的書頁。' : query ? '找不到符合搜尋的書頁。' : '書庫目前是空的。新增書頁或匯入 HTML 開始收藏。';
     if (!loggedBooks.some(book => !book.deleted)) {
       const sample = action('載入範例書頁', async () => {
         sample.disabled = true;
@@ -206,6 +208,12 @@ function drawBooks() {
     more.append(trigger, menu);
     buttons.append(favorite, action('編輯', () => edit(book)), action('分享', () => openShare(book)), more);
     body.append(title, info);
+    if (book.folder) {
+      const group = action(book.folder, () => selectFolder(book.folder));
+      group.className = 'book-folder';
+      group.setAttribute('aria-label', '開啟資料夾 ' + book.folder);
+      body.append(group);
+    }
     if (tagsOf(book).length) {
       const labels = document.createElement('div');
       labels.className = 'book-tags';
@@ -252,6 +260,7 @@ function drawBooks() {
 async function refresh() {
   loggedBooks = await records();
   refreshTags();
+  refreshFolders();
   drawBooks();
   updateBackupStatus();
 }
@@ -277,7 +286,7 @@ function download(book) {
 
 async function duplicate(book) {
   const copy = {...fresh(), title: (book.title.slice(0, 155) + '（副本）'), html: book.html,
-    tags: tagsOf(book), coverColor: book.coverColor};
+    tags: tagsOf(book), coverColor: book.coverColor, folder: book.folder};
   await save(copy);
   notify('已複製書頁');
 }
@@ -543,9 +552,10 @@ function edit(book, mode) {
   const html = book.html || (book.updated ? '' : '<p></p>');
   $('book-title').value = book.title;
   $('source').value = html;
+  setFolderChoices($('book-folder'), book.folder || '');
   $('book-tags').value = tagsOf(book).join(', ');
   $('cover-color').value = book.coverColor ?? '';
-  editorBaseline = {title: book.title, html: $('source').value, tags: $('book-tags').value, coverColor: $('cover-color').value};
+  editorBaseline = {title: book.title, html: $('source').value, tags: $('book-tags').value, folder: $('book-folder').value, coverColor: $('cover-color').value};
   visualDirty = false;
   const visual = updateVisualAvailability();
   $('book-history').hidden = !snapshots(book).length;
@@ -559,7 +569,7 @@ function closeDialog(dialog) {
   if (dialog === $('editor')) {
     if (dialog.querySelector('[type="submit"]').disabled) return;
     const changed = visualDirty || $('book-title').value !== editorBaseline.title || $('source').value !== editorBaseline.html ||
-      $('book-tags').value !== editorBaseline.tags || $('cover-color').value !== editorBaseline.coverColor;
+      $('book-tags').value !== editorBaseline.tags || $('book-folder').value !== editorBaseline.folder || $('cover-color').value !== editorBaseline.coverColor;
     if (changed) { $('editor-discard').showModal(); return; }
   }
   dialog.close();
@@ -581,13 +591,14 @@ $('discard-edits').onclick = () => {
   $('editor-discard').close();
   $('editor').close();
 };
-$('new').onclick = () => edit(fresh());
+$('new').onclick = () => edit({...fresh(), folder: $('folder-filter').value});
 
 function libraryLink() {
   const url = new URL('./', location.href);
   if ($('search').value) url.searchParams.set('q', $('search').value);
   if ($('sort').value === 'title') url.searchParams.set('sort', 'title');
   if ($('tag-filter').value) url.searchParams.set('tag', $('tag-filter').value);
+  if ($('folder-filter').value) url.searchParams.set('folder', $('folder-filter').value);
   if ($('favorites-filter').getAttribute('aria-pressed') === 'true') url.searchParams.set('favorite', '1');
   return url;
 }
@@ -609,6 +620,7 @@ $('sort').value = filters.get('sort') === 'title' ? 'title' : 'recent';
 $('search').oninput = updateFilters;
 $('sort').onchange = updateFilters;
 $('tag-filter').onchange = updateFilters;
+$('folder-filter').onchange = updateFilters;
 $('favorites-filter').setAttribute('aria-pressed', filters.get('favorite') === '1');
 $('favorites-filter').onclick = () => {
   const value = $('favorites-filter').getAttribute('aria-pressed') === 'true';
@@ -685,7 +697,7 @@ async function importFiles(selected) {
   for (const file of selected) {
     if (!/\.(?:html?|txt)$/i.test(file.name)) { rejected.push(file.name); continue; }
     const book = importedBook(await file.text(), file.name.replace(/\.(?:html?|txt)$/i, '') || '未命名');
-    books.push({...book, updated: new Date().toISOString()});
+    books.push({...book, folder: $('folder-filter').value, updated: new Date().toISOString()});
   }
   if (books.length) {
     await write(books);
@@ -721,7 +733,7 @@ $('edit-form').onsubmit = run(async event => {
     const draft = tab === 'visual' && visualDirty ? visualHTML() : $('source').value;
     const html = current.updated && draft === editorBaseline.html ? current.html : draft;
     if (!title) throw new Error('請輸入書名');
-    const book = {...current, title, html, tags: parseTags($('book-tags').value), coverColor: $('cover-color').value};
+    const book = {...current, title, html, tags: parseTags($('book-tags').value), folder: $('book-folder').value, coverColor: $('cover-color').value};
     if (current.updated && (title !== current.title || html !== current.html)) {
       book.snapshots = [{title: current.title, html: current.html, updated: current.updated}, ...snapshots(current)].slice(0, 5);
     }
@@ -1138,7 +1150,7 @@ $('batch-export-html').onclick = run(() => exportHTML(batchBooks()));
 
 async function savePasted(text) {
   if (!text.trim()) throw new Error('請先貼上 HTML');
-  const book = importedBook(text, '貼上的書頁');
+  const book = {...importedBook(text, '貼上的書頁'), folder: $('folder-filter').value};
   await save(book);
   location.href = localLink(book);
 }
@@ -1213,6 +1225,92 @@ $('command-search').onkeydown = event => {
 document.addEventListener('pointerdown', event => {
   for (const menu of document.querySelectorAll('.book-more[open]')) {
     if (!menu.contains(event.target)) menu.open = false;
+  }
+});
+
+let savedFolders;
+try { savedFolders = JSON.parse(localStorage.getItem('pagekeep-folders') || '[]'); } catch { savedFolders = []; }
+const ownFolders = new Set(Array.isArray(savedFolders) ? savedFolders : []);
+function setFolderChoices(select, value = '', empty = '未分類') {
+  const names = new Set([...ownFolders, ...loggedBooks.filter(book => !book.deleted).map(book => book.folder).filter(Boolean)]);
+  if (value) names.add(value);
+  select.replaceChildren(new Option(empty, ''), ...[...names].sort((a, b) => a.localeCompare(b, 'zh-Hant')).map(name => new Option(name, name)));
+  select.value = value;
+}
+function refreshFolders() {
+  const filter = $('folder-filter');
+  setFolderChoices(filter, new URLSearchParams(location.search).get('folder') || '', '所有資料夾');
+}
+function selectFolder(name) {
+  $('folder-filter').value = name;
+  updateFilters();
+}
+$('new-folder').onclick = () => {
+  $('folder-name').value = '';
+  $('folder-dialog').showModal();
+};
+$('folder-form').onsubmit = run(event => {
+  event.preventDefault();
+  const name = $('folder-name').value.trim();
+  if (!name) throw new Error('請輸入資料夾名稱');
+  ownFolders.add(name);
+  localStorage.setItem('pagekeep-folders', JSON.stringify([...ownFolders]));
+  setFolderChoices($('folder-filter'), name, '所有資料夾');
+  selectFolder(name);
+  $('folder-dialog').close();
+});
+$('batch-folder').onclick = () => {
+  setFolderChoices($('move-folder'), $('folder-filter').value);
+  $('move-dialog').showModal();
+};
+$('move-form').onsubmit = run(async event => {
+  event.preventDefault();
+  const ids = new Set(selectedBooks);
+  const destination = $('move-folder').value;
+  const updated = new Date().toISOString();
+  const books = (await records()).filter(book => !book.deleted && ids.has(book.id) && book.folder !== destination);
+  await write(books.map(book => ({...book, folder: destination, updated})));
+  selectedBooks.clear();
+  $('move-dialog').close();
+  await refresh();
+  scheduleBackup();
+  notify('已移動 ' + books.length + ' 本書頁');
+});
+
+async function watchKeys() {
+  const db = await database;
+  return new Promise((resolve, reject) => {
+    const request = db.transaction('books').objectStore('books').getAllKeys();
+    request.onsuccess = () => resolve(new Set(request.result));
+    request.onerror = () => reject(request.error);
+  });
+}
+async function addWatchedBook(book) {
+  const db = await database;
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('books', 'readwrite');
+    const request = tx.objectStore('books').add(book);
+    let added = true;
+    request.onerror = event => {
+      if (request.error.name === 'ConstraintError') {
+        event.preventDefault();
+        added = false;
+      }
+    };
+    tx.oncomplete = () => resolve(added);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+folderImport({
+  elements: Object.fromEntries(['open','dialog','folder','status','choose','scan','stop'].map(key => [key, $('watch-' + key)])),
+  setChoices: setFolderChoices,
+  existingKeys: watchKeys,
+  addBook: (id, text, name, folder) => addWatchedBook({
+    ...importedBook(text, name), id, folder, updated: new Date().toISOString()
+  }),
+  onImport: async () => {
+    await refresh();
+    scheduleBackup();
   }
 });
 

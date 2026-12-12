@@ -168,3 +168,5 @@ mark{background:#f0dda0;color:#302515;border-radius:2px}
   .editor-metadata{grid-template-columns:minmax(0,1fr);gap:12px;margin-bottom:12px}
   .editor-metadata label{margin:0}
 }
+
+.book-folder{align-self:flex-start;margin-top:6px;max-width:100%;overflow-wrap:anywhere;font-size:12px;min-height:30px;padding:4px 8px;color:var(--green)}

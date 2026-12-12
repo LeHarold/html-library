@@ -9,9 +9,9 @@
 <link rel="icon" href="./icon.svg">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="stylesheet" href="./style.css?v=8">
+<link rel="stylesheet" href="./style.css?v=11">
 <script defer src="./config.js"></script>
-<script type="module" src="./app.js?v=10"></script>
+<script type="module" src="./app.js?v=11"></script>
 </head>
 <body>
 <header class="top"><a class="brand" href="./"><span class="logo">▤</span><span>藏頁 <small>PAGEKEEP</small></span></a><div class="top-actions"><button id="install" hidden>安裝</button><button id="library-settings" type="button">書庫設定</button><button id="cloud">☁　Google Drive</button></div></header>
@@ -19,8 +19,8 @@
 <section id="library">
 <div class="intro"><div><p class="eyebrow">PAGEKEEP / LIBRARY</p><h1>我的書庫</h1><p class="muted">收藏、編輯與分享你的 HTML 書頁。</p></div><div class="actions"><button id="import">↑　匯入 HTML</button><button id="paste-html" type="button">貼上 HTML</button><button id="new" class="primary">＋　新增書頁</button></div></div>
 <input type="file" id="files" accept=".html,.htm,.txt,text/html,text/plain" multiple hidden>
-<div class="shelf-head"><h2>所有書頁 <span id="count"></span></h2><div class="filters"><input type="search" id="search" aria-label="搜尋書頁" placeholder="搜尋書頁…"><select id="tag-filter" aria-label="標籤"><option value="">所有標籤</option></select><button id="favorites-filter" type="button" aria-pressed="false">最愛</button><select id="sort" aria-label="排序"><option value="recent">最近編輯</option><option value="title">書名排序</option></select><button id="view-mode" type="button" aria-pressed="false">清單檢視</button><button id="select-books" type="button" aria-pressed="false">多選</button></div></div>
-<div id="batch-bar" class="library-actions" hidden><p id="selected-count" role="status"></p><button id="select-visible" type="button">全選結果</button><button id="batch-export" type="button">匯出所選</button><button id="batch-export-html" type="button">HTML ZIP</button><button id="batch-tags" type="button">加標籤</button><button id="batch-delete" type="button">刪除所選</button></div>
+<div class="shelf-head"><h2>所有書頁 <span id="count"></span></h2><div class="filters"><input type="search" id="search" aria-label="搜尋書頁" placeholder="搜尋書頁…"><select id="folder-filter" aria-label="資料夾"><option value="">所有資料夾</option></select><select id="tag-filter" aria-label="標籤"><option value="">所有標籤</option></select><button id="favorites-filter" type="button" aria-pressed="false">最愛</button><select id="sort" aria-label="排序"><option value="recent">最近編輯</option><option value="title">書名排序</option></select><button id="view-mode" type="button" aria-pressed="false">清單檢視</button><button id="new-folder" type="button">新增資料夾</button><button id="watch-open" type="button">本機自動匯入</button><button id="select-books" type="button" aria-pressed="false">多選</button></div></div>
+<div id="batch-bar" class="library-actions" hidden><p id="selected-count" role="status"></p><button id="select-visible" type="button">全選結果</button><button id="batch-export" type="button">匯出所選</button><button id="batch-export-html" type="button">HTML ZIP</button><button id="batch-folder" type="button">移到資料夾</button><button id="batch-tags" type="button">加標籤</button><button id="batch-delete" type="button">刪除所選</button></div>
 <div id="books" class="books"></div>
 <p id="drop-hint" hidden>放開以匯入 HTML 書頁</p>
 </section>
@@ -39,7 +39,7 @@
 <dialog id="editor" aria-labelledby="editor-title">
 <form id="edit-form"><div class="dialog-head"><h2 id="editor-title">編輯書頁</h2><button type="button" data-close aria-label="關閉">×</button></div>
 <label>書名<input id="book-title" required maxlength="160"></label>
-<div class="editor-metadata"><label>標籤<input id="book-tags" placeholder="以逗號分隔"></label><label>封面色<select id="cover-color"><option value="">自動</option><option value="0">苔綠</option><option value="1">陶褐</option><option value="2">霧藍</option><option value="3">莓紫</option><option value="4">松綠</option><option value="5">焦糖</option></select></label></div>
+<label>資料夾<select id="book-folder"></select></label><div class="editor-metadata"><label>標籤<input id="book-tags" placeholder="以逗號分隔"></label><label>封面色<select id="cover-color"><option value="">自動</option><option value="0">苔綠</option><option value="1">陶褐</option><option value="2">霧藍</option><option value="3">莓紫</option><option value="4">松綠</option><option value="5">焦糖</option></select></label></div>
 <div class="tabs"><button type="button" id="visual-tab" aria-pressed="true">視覺編輯</button><button type="button" id="source-tab" aria-pressed="false">HTML 原始碼</button></div>
 <p id="editor-mode-note" class="muted" role="status" hidden>這份 HTML 含有視覺編輯無法保留的結構、樣式或互動。請在原始碼模式編輯。</p>
 <div id="visual-wrap"><div class="format" aria-label="文字格式"><button type="button" data-format="bold"><b>B</b></button><button type="button" data-format="italic"><i>I</i></button><button type="button" data-format="formatBlock" data-value="h2">標題</button><button type="button" data-format="insertUnorderedList">項目清單</button></div><div id="visual" contenteditable="true" role="textbox" aria-multiline="true" aria-label="視覺編輯內容"></div></div>
@@ -96,6 +96,21 @@
 <dialog id="command-dialog" aria-labelledby="command-title">
 <div class="dialog-head"><h2 id="command-title">快速指令</h2><button type="button" data-close aria-label="關閉">×</button></div>
 <label>搜尋指令或書頁<input type="search" id="command-search" autocomplete="off"></label><div id="command-results"></div>
+</dialog>
+<dialog id="folder-dialog" aria-labelledby="folder-title"><form id="folder-form">
+<div class="dialog-head"><h2 id="folder-title">新增資料夾</h2><button type="button" data-close aria-label="關閉">×</button></div>
+<label>名稱<input id="folder-name" required maxlength="80"></label><div class="dialog-actions"><button type="submit" class="primary">建立</button></div>
+</form></dialog>
+<dialog id="move-dialog" aria-labelledby="move-title"><form id="move-form">
+<div class="dialog-head"><h2 id="move-title">移到資料夾</h2><button type="button" data-close aria-label="關閉">×</button></div>
+<label>目的地<select id="move-folder"></select></label><div class="dialog-actions"><button type="submit" class="primary">移動</button></div>
+</form></dialog>
+<dialog id="watch-dialog" aria-labelledby="watch-title">
+<div class="dialog-head"><h2 id="watch-title">本機自動匯入</h2><button type="button" data-close aria-label="關閉">×</button></div>
+<p class="muted">藏頁開啟時會檢查所選目錄第一層的 HTML。開啟 Google Drive 自動備份後，新書頁會備份至你的 Drive。</p>
+<label>匯入到<select id="watch-folder"></select></label>
+<p id="watch-status" role="status"></p>
+<div class="dialog-actions"><button id="watch-stop" type="button" disabled>停止監看</button><button id="watch-scan" type="button" disabled>立即檢查</button><button id="watch-choose" type="button" class="primary">選擇本機目錄</button></div>
 </dialog>
 </body>
 </html>
