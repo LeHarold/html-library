@@ -1,5 +1,5 @@
 import {authorize, connected, driveConnected, driveBackup, uploadBackup, googleConfigured, shareConfigured, shareRequest} from './cloud.js';
-import {folderImport} from './folder-import.js';
+import {folderImport} from './folder-import.js?v=12';
 import {htmlArchive} from './html-zip.js';
 
 const $ = id => document.getElementById(id);
@@ -115,6 +115,7 @@ function visibleBooks() {
   const query = $('search').value.trim().toLocaleLowerCase();
   const tag = $('tag-filter').value;
   const folder = $('folder-filter').value;
+  $('rename-folder').hidden = !folder;
   const favoritesOnly = $('favorites-filter').getAttribute('aria-pressed') === 'true';
   const books = loggedBooks.filter(book => !book.deleted && (!favoritesOnly || book.favorite) &&
     (!tag || tagsOf(book).includes(tag)) && (!folder || book.folder === folder) && (!query || book.title.toLocaleLowerCase().includes(query) ||
@@ -1245,20 +1246,69 @@ function selectFolder(name) {
   $('folder-filter').value = name;
   updateFilters();
 }
-$('new-folder').onclick = () => {
-  $('folder-name').value = '';
+let folderBeingRenamed = '';
+function openFolderForm(name = '') {
+  folderBeingRenamed = name;
+  $('folder-title').textContent = name ? '重新命名資料夾' : '新增資料夾';
+  $('folder-submit').textContent = name ? '儲存名稱' : '建立';
+  $('folder-name').value = name;
   $('folder-dialog').showModal();
-};
-$('folder-form').onsubmit = run(event => {
+}
+$('new-folder').onclick = () => openFolderForm();
+$('rename-folder').onclick = () => openFolderForm($('folder-filter').value);
+
+async function renameBookFolder(previous, name) {
+  const db = await database;
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction('books', 'readwrite');
+    const request = tx.objectStore('books').openCursor();
+    const updated = new Date().toISOString();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      const book = cursor.value;
+      if (!book.deleted && book.folder === previous) cursor.update({...book, folder: name, updated});
+      cursor.continue();
+    };
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+$('folder-form').onsubmit = run(async event => {
   event.preventDefault();
-  const name = $('folder-name').value.trim();
-  if (!name) throw new Error('請輸入資料夾名稱');
-  ownFolders.add(name);
-  localStorage.setItem('pagekeep-folders', JSON.stringify([...ownFolders]));
-  setFolderChoices($('folder-filter'), name, '所有資料夾');
-  selectFolder(name);
-  $('folder-dialog').close();
+  const input = $('folder-name');
+  input.setCustomValidity('');
+  const name = input.value.trim();
+  const previous = folderBeingRenamed;
+  if (previous && previous === name) { $('folder-dialog').close(); return; }
+  if (!name || [...$('folder-filter').options].some(option => option.value === name)) {
+    input.setCustomValidity(name ? '已有同名資料夾' : '請輸入資料夾名稱');
+    input.reportValidity();
+    return;
+  }
+  const submit = $('folder-submit');
+  submit.disabled = true;
+  try {
+    if (previous) {
+      await renameWatchedDestination(previous, name);
+      await renameBookFolder(previous, name);
+      ownFolders.delete(previous);
+    }
+    ownFolders.add(name);
+    localStorage.setItem('pagekeep-folders', JSON.stringify([...ownFolders]));
+    setFolderChoices($('folder-filter'), name, '所有資料夾');
+    selectFolder(name);
+    $('folder-dialog').close();
+    if (previous) {
+      await refresh();
+      scheduleBackup();
+      notify('資料夾已重新命名');
+    }
+  } finally { submit.disabled = false; }
 });
+$('folder-name').oninput = event => event.target.setCustomValidity('');
+$('folder-dialog').addEventListener('close', () => $('folder-name').setCustomValidity(''));
 $('batch-folder').onclick = () => {
   setFolderChoices($('move-folder'), $('folder-filter').value);
   $('move-dialog').showModal();
@@ -1301,7 +1351,7 @@ async function addWatchedBook(book) {
     tx.onabort = () => reject(tx.error);
   });
 }
-folderImport({
+const renameWatchedDestination = folderImport({
   elements: Object.fromEntries(['open','dialog','folder','status','choose','scan','stop'].map(key => [key, $('watch-' + key)])),
   setChoices: setFolderChoices,
   existingKeys: watchKeys,
