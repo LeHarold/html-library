@@ -1,4 +1,4 @@
-import {authorize, connected, driveConnected, driveBackup, uploadBackup, googleConfigured, shareConfigured, shareRequest} from './cloud.js';
+import {authorize, connected, driveConnected, driveBackup, uploadBackup, googleConfigured, shareConfigured, shareRequest} from './cloud.js?v=15';
 import {folderImport} from './folder-import.js?v=12';
 import {htmlArchive} from './html-zip.js';
 
@@ -19,7 +19,9 @@ let editorBaseline;
 let readingBook;
 let noticeTimer;
 let syncTimer;
-let syncQueue = Promise.resolve();
+let syncOperation;
+let syncStage = '';
+const driveIndexKey = 'pagekeep-drive-index';
 let installEvent;
 let backupMessage = '';
 let selecting = false;
@@ -264,6 +266,7 @@ async function refresh() {
   refreshTags();
   refreshFolders();
   drawBooks();
+  updateResume();
   updateBackupStatus();
 }
 function fresh() { return {id: crypto.randomUUID(), title: '', html: '', visibility: 'private', emails: []}; }
@@ -825,50 +828,99 @@ $('share-form').onsubmit = run(async event => {
   } finally { shareFields(); }
 });
 
+function pendingBackup() {
+  let versions;
+  try { versions = new Map(JSON.parse(localStorage.getItem(driveIndexKey) || '[]')); }
+  catch { versions = new Map(); }
+  return loggedBooks.filter(book => versions.get(book.id) !== book.updated);
+}
+
 function updateBackupStatus() {
-  $('backup-status').textContent = backupMessage || (driveConnected() ? 'Google Drive 已連接。' : googleConfigured ? '連接 Google Drive 後即可備份。' : '此網站尚未設定 Google OAuth。');
-  $('connect').disabled = !googleConfigured;
-  $('sync').disabled = $('restore').disabled = !driveConnected();
+  const ready = driveConnected();
+  const pending = pendingBackup();
+  const books = pending.filter(book => !book.deleted).length;
+  const deletions = pending.length - books;
   const lastBackup = localStorage.getItem('pagekeep-last-backup');
-  const count = loggedBooks.filter(book => !book.deleted).length;
-  $('summary').textContent = count + ' 本 · ' + (lastBackup ? '上次備份 ' + new Date(lastBackup).toLocaleString('zh-TW') : '本機儲存');
+  const timestamp = lastBackup ? new Date(lastBackup).toLocaleString('zh-TW') : '尚無成功備份紀錄';
+  $('backup-status').textContent = syncStage || backupMessage || (ready ? 'Google Drive 已連接' :
+    googleConfigured ? '請連接 Google Drive' : '此網站尚未設定 Google OAuth');
+  $('backup-pending').textContent = books || deletions
+    ? '待同步 ' + books + ' 本書頁' + (deletions ? '、' + deletions + ' 筆刪除' : '')
+    : '書庫沒有待同步變更';
+  $('backup-time').textContent = lastBackup ? '上次成功備份 ' + timestamp : timestamp;
+  $('connect').hidden = ready;
+  $('connect').disabled = !googleConfigured || Boolean(syncStage);
+  $('connect').textContent = localStorage.getItem('pagekeep-drive-owner') ? '重新授權 Google Drive' : '連接 Google';
+  $('sync').disabled = $('restore').disabled = !ready || Boolean(syncStage);
+  $('summary').textContent = loggedBooks.filter(book => !book.deleted).length + ' 本 · ' +
+    (pending.length ? '待同步 ' + pending.length + ' 筆' : lastBackup ? '上次備份 ' + timestamp : '本機儲存');
+}
+
+function rememberRemote(books) {
+  localStorage.setItem(driveIndexKey, JSON.stringify(books.map(book => [book.id, book.updated])));
 }
 
 function sync(restoreOnly = false) {
-  const operation = syncQueue.catch(() => {}).then(async () => {
+  if (syncOperation) return syncOperation;
+  const stage = message => { syncStage = message; updateBackupStatus(); };
+  syncOperation = (async () => {
+    backupMessage = '';
+    stage('正在讀取 Google Drive 備份…');
     const remote = await driveBackup();
-    const valid = remote.books.filter(validBackupBook);
-    if (valid.length !== remote.books.length) throw new Error('備份包含無效的書頁資料');
-    await write(valid, true);
-    if (!restoreOnly) {
-      await uploadBackup(remote.id, await records());
+    if (!remote.books.every(validBackupBook)) throw new Error('備份包含無效的書頁資料');
+    stage('正在合併 ' + remote.books.length + ' 筆雲端紀錄…');
+    await write(remote.books, true);
+    if (restoreOnly) {
+      rememberRemote(remote.books);
+      backupMessage = '已合併雲端備份';
+    } else {
+      const snapshot = await records();
+      stage('正在上傳 ' + snapshot.length + ' 筆書庫紀錄…');
+      await uploadBackup(remote.id, snapshot);
+      rememberRemote(snapshot);
       localStorage.setItem('pagekeep-last-backup', new Date().toISOString());
+      backupMessage = '備份完成';
     }
     await refresh();
-    backupMessage = (restoreOnly ? '已合併備份 · ' : '上次備份 · ') + new Date().toLocaleString('zh-TW');
+  })().catch(error => {
+    backupMessage = '同步未完成：' + error.message;
+    throw error;
+  }).finally(() => {
+    syncStage = '';
+    syncOperation = undefined;
     updateBackupStatus();
+    if (!restoreOnly && backupMessage === '備份完成' && pendingBackup().length) scheduleBackup();
   });
-  syncQueue = operation;
-  return operation;
+  return syncOperation;
 }
 
 function scheduleBackup() {
   clearTimeout(syncTimer);
-  if ($('auto').checked && driveConnected() && navigator.onLine) {
-    syncTimer = setTimeout(() => {
-      sync().catch(error => { backupMessage = error.message; updateBackupStatus(); notify(error.message); });
-    }, 1200);
+  if ($('auto').checked && driveConnected() && navigator.onLine && pendingBackup().length) {
+    syncTimer = setTimeout(() => sync().catch(error => notify(error.message)), 1200);
   }
 }
 
 $('auto').checked = localStorage.getItem('pagekeep-auto') !== 'off';
 $('auto').onchange = () => { localStorage.setItem('pagekeep-auto', $('auto').checked ? 'on' : 'off'); scheduleBackup(); };
-$('cloud').onclick = () => { updateBackupStatus(); $('backup').showModal(); };
-$('connect').onclick = run(async () => { await authorize(true); backupMessage = ''; updateBackupStatus(); scheduleBackup(); });
+$('cloud').onclick = run(async () => {
+  loggedBooks = await records();
+  updateBackupStatus();
+  $('backup').showModal();
+});
+$('connect').onclick = run(async () => {
+  $('connect').disabled = true;
+  try { await authorize(true); backupMessage = ''; scheduleBackup(); }
+  finally { updateBackupStatus(); }
+});
 $('sync').onclick = run(() => sync());
 $('restore').onclick = run(() => sync(true));
 window.addEventListener('online', scheduleBackup);
-window.addEventListener('focus', () => { updateBackupStatus(); });
+window.addEventListener('focus', updateBackupStatus);
+window.addEventListener('storage', event => {
+  if ([driveIndexKey, 'pagekeep-last-backup'].includes(event.key)) updateBackupStatus();
+});
+setInterval(updateBackupStatus, 30000);
 
 const reader = $('reader');
 const fullscreen = $('reading-fullscreen');
@@ -1049,7 +1101,11 @@ async function showRoute() {
   const params = new URLSearchParams(location.search);
   const local = params.get('local');
   const shared = params.get('read');
-  if (!local && !shared) return refresh();
+  if (!local && !shared) {
+    await refresh();
+    scheduleBackup();
+    return;
+  }
   $('library').hidden = true;
   document.body.classList.add('reading');
   reader.hidden = false;
@@ -1452,6 +1508,7 @@ function readingDocument(book, local) {
   const token = crypto.randomUUID();
   const key = 'pagekeep-scroll-' + book.id;
   readingSession = {token, key};
+  localStorage.setItem('pagekeep-last-read', book.id);
   const saved = Math.max(0, Number(localStorage.getItem(key)) || 0);
   const script = `(() => {
     const send = (data) => parent.postMessage({pagekeep: ${JSON.stringify(token)}, ...data}, '*');
@@ -1469,6 +1526,20 @@ function readingDocument(book, local) {
     addEventListener('load', () => requestAnimationFrame(() => scrollTo(0, ${Number.isFinite(saved) ? saved : 0})));
   })();`;
   return frameHTML(book.html, readingStyle(), true, script);
+}
+
+function updateResume() {
+  const id = localStorage.getItem('pagekeep-last-read');
+  const recent = loggedBooks.find(book => !book.deleted && book.id === id);
+  $('resume-shelf').hidden = !recent;
+  const link = $('resume-book');
+  if (recent) {
+    link.href = localLink(recent);
+    link.textContent = recent.title;
+  } else {
+    link.removeAttribute('href');
+    link.textContent = '';
+  }
 }
 
 run(showRoute)();
