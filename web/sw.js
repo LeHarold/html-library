@@ -1,5 +1,5 @@
-const cacheName = 'pagekeep-v15';
-const shell = ['./', './index.html', './style.css?v=13', './app.js?v=15', './cloud.js?v=15', './html-zip.js', './folder-import.js?v=12', './config.js', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
+const cacheName = 'pagekeep-v16';
+const shell = ['./', './index.html', './style.css?v=13', './app.js?v=16', './cloud.js?v=15', './html-zip.js', './folder-import.js?v=12', './config.js', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', event => event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(shell))));
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('pagekeep-') && key !== cacheName).map(key => caches.delete(key))))));
 self.addEventListener('fetch', event => {
