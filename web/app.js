@@ -980,7 +980,7 @@ function frameHTML(html, style = '', interactive = true, bridge = '') {
   if (bridge) {
     const script = doc.createElement('script');
     script.textContent = bridge;
-    doc.head.append(script);
+    referrer.after(script);
   }
   return (doc.doctype ? new XMLSerializer().serializeToString(doc.doctype) : '') + doc.documentElement.outerHTML;
 }
@@ -1484,6 +1484,27 @@ function offlineHint(target, html) {
   target.textContent = external ? '此頁引用外部或相對路徑資源，離線時部分內容可能無法顯示。' : '';
 }
 let readingSession;
+
+function pageStorageEntries(key) {
+  try { return new Map(JSON.parse(localStorage.getItem(key) || '[]')); }
+  catch { return new Map(); }
+}
+
+function savePageStorage(key, change) {
+  if (!change || !['set', 'remove', 'clear'].includes(change.operation)) return;
+  if (change.operation !== 'clear' && typeof change.key !== 'string') return;
+  if (change.operation === 'set' && typeof change.value !== 'string') return;
+  try {
+    const entries = pageStorageEntries(key);
+    if (change.operation === 'set') entries.set(change.key, change.value);
+    else if (change.operation === 'remove') entries.delete(change.key);
+    else entries.clear();
+    if (entries.size) localStorage.setItem(key, JSON.stringify([...entries]));
+    else localStorage.removeItem(key);
+  } catch {
+    notify('書頁紀錄無法儲存，請先用書頁內的備份功能匯出紀錄');
+  }
+}
 function turnPage(direction) {
   const link = $(direction < 0 ? 'reader-prev' : 'reader-next');
   if (!link.hidden && link.href) location.href = link.href;
@@ -1496,7 +1517,9 @@ window.addEventListener('keydown', event => {
 window.addEventListener('message', event => {
   if (!readingSession || event.source !== $('reading-frame').contentWindow ||
       event.data?.pagekeep !== readingSession.token) return;
-  if (event.data.direction === -1 || event.data.direction === 1) {
+  if (event.data.storage) {
+    savePageStorage(readingSession.storageKey, event.data.storage);
+  } else if (event.data.direction === -1 || event.data.direction === 1) {
     if (!document.querySelector('dialog[open]')) turnPage(event.data.direction);
   } else if (Number.isFinite(event.data.y) && event.data.y >= 0) {
     try { localStorage.setItem(readingSession.key, String(Math.round(event.data.y))); } catch {}
@@ -1507,11 +1530,56 @@ function readingDocument(book, local) {
   if (!local) return frameHTML(book.html, readingStyle());
   const token = crypto.randomUUID();
   const key = 'pagekeep-scroll-' + book.id;
-  readingSession = {token, key};
+  const storageKey = 'pagekeep-book-storage-' + book.id;
+  readingSession = {token, key, storageKey};
+  const entries = JSON.stringify([...pageStorageEntries(storageKey)]).replace(/</g, '\\u003c');
   localStorage.setItem('pagekeep-last-read', book.id);
   const saved = Math.max(0, Number(localStorage.getItem(key)) || 0);
   const script = `(() => {
     const send = (data) => parent.postMessage({pagekeep: ${JSON.stringify(token)}, ...data}, '*');
+    const entries = new Map(${entries});
+    const persist = (operation, key, value) => send({storage: {operation, key, value}});
+    const methods = {
+      get length() { return entries.size; },
+      key(index) { return [...entries.keys()][Number(index) >>> 0] ?? null; },
+      getItem(key) { return entries.get(String(key)) ?? null; },
+      setItem(key, value) {
+        key = String(key);
+        value = String(value);
+        entries.set(key, value);
+        persist('set', key, value);
+      },
+      removeItem(key) {
+        key = String(key);
+        entries.delete(key);
+        persist('remove', key);
+      },
+      clear() {
+        entries.clear();
+        persist('clear');
+      }
+    };
+    const storage = new Proxy(Object.create(null), {
+      get(_, property) {
+        if (Object.hasOwn(methods, property)) return methods[property];
+        return entries.get(property);
+      },
+      set(_, property, value) {
+        if (typeof property !== 'string') return false;
+        methods.setItem(property, value);
+        return true;
+      },
+      deleteProperty(_, property) {
+        if (typeof property === 'string') methods.removeItem(property);
+        return true;
+      },
+      has(_, property) { return Object.hasOwn(methods, property) || entries.has(property); },
+      ownKeys() { return [...entries.keys()]; },
+      getOwnPropertyDescriptor(_, property) {
+        if (entries.has(property)) return {configurable:true, enumerable:true, writable:true, value:entries.get(property)};
+      }
+    });
+    Object.defineProperty(window, 'localStorage', {configurable:true, get: () => storage});
     let timer;
     addEventListener('scroll', () => {
       clearTimeout(timer);
