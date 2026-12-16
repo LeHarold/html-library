@@ -1,4 +1,4 @@
-import {authorize, connected, driveConnected, driveBackup, uploadBackup, googleConfigured, shareConfigured, shareRequest} from './cloud.js?v=15';
+import {authorize, connected, driveConnected, driveBackup, uploadBackup, googleConfigured, shareConfigured, shareRequest} from './cloud.js?v=17';
 import {folderImport} from './folder-import.js?v=12';
 import {htmlArchive} from './html-zip.js';
 
@@ -832,7 +832,12 @@ function pendingBackup() {
   let versions;
   try { versions = new Map(JSON.parse(localStorage.getItem(driveIndexKey) || '[]')); }
   catch { versions = new Map(); }
-  return loggedBooks.filter(book => versions.get(book.id) !== book.updated);
+  return loggedBooks.filter(book => {
+    const saved = versions.get(book.id);
+    const revision = book.deleted ? '' : readPageState('pagekeep-book-storage-' + book.id).revision;
+    return Array.isArray(saved) ? saved[0] !== book.updated || saved[1] !== revision :
+      saved !== book.updated || Boolean(revision);
+  });
 }
 
 function updateBackupStatus() {
@@ -856,8 +861,23 @@ function updateBackupStatus() {
     (pending.length ? '待同步 ' + pending.length + ' 筆' : lastBackup ? '上次備份 ' + timestamp : '本機儲存');
 }
 
-function rememberRemote(books) {
-  localStorage.setItem(driveIndexKey, JSON.stringify(books.map(book => [book.id, book.updated])));
+function rememberRemote(books, pageStates) {
+  const revisions = new Map(pageStates.map(([id, state]) => [id, state.revision]));
+  localStorage.setItem(driveIndexKey, JSON.stringify(books.map(book => [book.id, [book.updated, book.deleted ? '' : revisions.get(book.id) || '']])));
+}
+
+function mergePageStates(states) {
+  if (!Array.isArray(states) || !states.every(item => Array.isArray(item) && typeof item[0] === 'string' && validPageState(item[1]))) {
+    throw new Error('雲端書頁作答紀錄格式不符');
+  }
+  for (const [id, remote] of states) {
+    const key = 'pagekeep-book-storage-' + id;
+    const local = readPageState(key);
+    if (remote.updated > local.updated ||
+        (remote.updated === local.updated && remote.revision > local.revision && local.revision !== 'legacy')) {
+      localStorage.setItem(key, JSON.stringify(remote));
+    }
+  }
 }
 
 function sync(restoreOnly = false) {
@@ -869,15 +889,19 @@ function sync(restoreOnly = false) {
     const remote = await driveBackup();
     if (!remote.books.every(validBackupBook)) throw new Error('備份包含無效的書頁資料');
     stage('正在合併 ' + remote.books.length + ' 筆雲端紀錄…');
+    mergePageStates(remote.pageStates);
     await write(remote.books, true);
     if (restoreOnly) {
-      rememberRemote(remote.books);
+      rememberRemote(remote.books, remote.pageStates);
       backupMessage = '已合併雲端備份';
     } else {
       const snapshot = await records();
       stage('正在上傳 ' + snapshot.length + ' 筆書庫紀錄…');
-      await uploadBackup(remote.id, snapshot);
-      rememberRemote(snapshot);
+      const states = snapshot.filter(book => !book.deleted)
+        .map(book => [book.id, readPageState('pagekeep-book-storage-' + book.id)])
+        .filter(([, state]) => state.revision);
+      await uploadBackup(remote.id, snapshot, states);
+      rememberRemote(snapshot, states);
       localStorage.setItem('pagekeep-last-backup', new Date().toISOString());
       backupMessage = '備份完成';
     }
@@ -910,7 +934,11 @@ $('cloud').onclick = run(async () => {
 });
 $('connect').onclick = run(async () => {
   $('connect').disabled = true;
-  try { await authorize(true); backupMessage = ''; scheduleBackup(); }
+  try {
+    await authorize(true);
+    backupMessage = '';
+    if ($('auto').checked && navigator.onLine) await sync(!pendingBackup().length);
+  }
   finally { updateBackupStatus(); }
 });
 $('sync').onclick = run(() => sync());
@@ -1073,7 +1101,12 @@ $('editor').addEventListener('close', () => {
   $('source-preview').removeAttribute('srcdoc');
 });
 
+function setReadingProgress(percent, stage) {
+  $('reading-status').textContent = percent + '% · ' + stage;
+}
+
 function showBook(book, local = false) {
+  setReadingProgress(75, '繪製書頁');
   $('reading-book-name').textContent = book.title;
   $('reader-history').hidden = !local || !snapshots(book).length;
   offlineHint($('reader-offline'), book.html);
@@ -1091,9 +1124,15 @@ function showBook(book, local = false) {
   }
   const frame = $('reading-frame');
   frame.setAttribute('sandbox', 'allow-scripts');
+  frame.onload = () => {
+    frame.onload = null;
+    frame.hidden = false;
+    setReadingProgress(100, '已載入該 HTML');
+    setTimeout(() => {
+      if ($('reading-status').textContent.startsWith('100%')) $('reading-status').textContent = '';
+    }, 1000);
+  };
   frame.srcdoc = readingDocument(book, local);
-  frame.hidden = false;
-  $('reading-status').textContent = '';
   $('reader-login').hidden = true;
 }
 
@@ -1103,16 +1142,24 @@ async function showRoute() {
   const shared = params.get('read');
   if (!local && !shared) {
     await refresh();
-    scheduleBackup();
+    if ($('auto').checked && driveConnected() && navigator.onLine) {
+      if (pendingBackup().length) scheduleBackup();
+      else sync(true).catch(error => notify(error.message));
+    }
     return;
   }
   $('library').hidden = true;
   document.body.classList.add('reading');
   reader.hidden = false;
   $('reading-clean').hidden = true;
-  $('reading-status').textContent = '正在載入書頁…';
+  setReadingProgress(0, '準備書頁');
   try {
     if (local) {
+      setReadingProgress(20, '讀取本機書頁');
+      if ($('auto').checked && driveConnected() && navigator.onLine) {
+        setReadingProgress(40, '合併 Google Drive 的書頁紀錄');
+        try { await sync(true); } catch (error) { notify('使用本機紀錄：' + error.message); }
+      }
       loggedBooks = await records();
       refreshTags();
       $('reader-back').href = libraryLink().href;
@@ -1120,11 +1167,13 @@ async function showRoute() {
       if (!book) throw new Error('在這台裝置上找不到書頁');
       return showBook(book, true);
     }
+    setReadingProgress(20, '讀取分享書頁');
     try { showBook(await shareRequest(shared)); }
     catch (error) {
       if (error.message === '請使用 Google 登入') {
         $('reader-login').hidden = false;
         $('reader-login').onclick = run(async () => {
+          setReadingProgress(20, '授權並讀取分享書頁');
           try { showBook(await shareRequest(shared, {authenticate: true})); }
           catch (failure) { $('reading-status').textContent = failure.message; }
         });
@@ -1485,9 +1534,23 @@ function offlineHint(target, html) {
 }
 let readingSession;
 
+function validPageState(state) {
+  return state && Number.isFinite(state.updated) && typeof state.revision === 'string' &&
+    Array.isArray(state.entries) && state.entries.every(entry => Array.isArray(entry) && entry.length === 2 &&
+      typeof entry[0] === 'string' && typeof entry[1] === 'string');
+}
+
+function readPageState(key) {
+  try {
+    const state = JSON.parse(localStorage.getItem(key));
+    if (validPageState(state)) return state;
+    if (Array.isArray(state) && state.length) return {entries: state, revision: 'legacy', updated: 0};
+  } catch {}
+  return {entries: [], revision: '', updated: 0};
+}
+
 function pageStorageEntries(key) {
-  try { return new Map(JSON.parse(localStorage.getItem(key) || '[]')); }
-  catch { return new Map(); }
+  return new Map(readPageState(key).entries);
 }
 
 function savePageStorage(key, change) {
@@ -1499,8 +1562,11 @@ function savePageStorage(key, change) {
     if (change.operation === 'set') entries.set(change.key, change.value);
     else if (change.operation === 'remove') entries.delete(change.key);
     else entries.clear();
-    if (entries.size) localStorage.setItem(key, JSON.stringify([...entries]));
-    else localStorage.removeItem(key);
+    const previous = readPageState(key);
+    const updated = Math.max(Date.now(), previous.updated + 1);
+    localStorage.setItem(key, JSON.stringify({entries: [...entries], updated, revision: crypto.randomUUID()}));
+    updateBackupStatus();
+    scheduleBackup();
   } catch {
     notify('書頁紀錄無法儲存，請先用書頁內的備份功能匯出紀錄');
   }
