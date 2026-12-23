@@ -1,4 +1,4 @@
-import {authorize, connected, driveConnected, driveBackup, uploadBackup, googleConfigured, shareConfigured, shareRequest} from './cloud.js?v=17';
+import {authorize, connected, driveConnected, driveBackup, uploadBackup, googleConfigured, shareConfigured, shareRequest} from './cloud.js?v=19';
 import {folderImport} from './folder-import.js?v=12';
 import {htmlArchive} from './html-zip.js';
 
@@ -835,8 +835,9 @@ function pendingBackup() {
   return loggedBooks.filter(book => {
     const saved = versions.get(book.id);
     const revision = book.deleted ? '' : readPageState('pagekeep-book-storage-' + book.id).revision;
-    return Array.isArray(saved) ? saved[0] !== book.updated || saved[1] !== revision :
-      saved !== book.updated || Boolean(revision);
+    const bookmark = book.deleted ? '' : readBookmark(bookmarkKeyFor(book.id))?.revision || '';
+    return Array.isArray(saved) ? saved[0] !== book.updated || saved[1] !== revision || (saved[2] || '') !== bookmark :
+      saved !== book.updated || Boolean(revision || bookmark);
   });
 }
 
@@ -861,9 +862,12 @@ function updateBackupStatus() {
     (pending.length ? '待同步 ' + pending.length + ' 筆' : lastBackup ? '上次備份 ' + timestamp : '本機儲存');
 }
 
-function rememberRemote(books, pageStates) {
+function rememberRemote(books, pageStates, bookmarks) {
   const revisions = new Map(pageStates.map(([id, state]) => [id, state.revision]));
-  localStorage.setItem(driveIndexKey, JSON.stringify(books.map(book => [book.id, [book.updated, book.deleted ? '' : revisions.get(book.id) || '']])));
+  const bookmarkVersions = new Map(bookmarks.map(([id, bookmark]) => [id, bookmark.revision]));
+  localStorage.setItem(driveIndexKey, JSON.stringify(books.map(book => [
+    book.id, [book.updated, book.deleted ? '' : revisions.get(book.id) || '', book.deleted ? '' : bookmarkVersions.get(book.id) || '']
+  ])));
 }
 
 function mergePageStates(states) {
@@ -889,10 +893,11 @@ function sync(restoreOnly = false) {
     const remote = await driveBackup();
     if (!remote.books.every(validBackupBook)) throw new Error('備份包含無效的書頁資料');
     stage('正在合併 ' + remote.books.length + ' 筆雲端紀錄…');
+    mergeBookmarks(remote.bookmarks);
     mergePageStates(remote.pageStates);
     await write(remote.books, true);
     if (restoreOnly) {
-      rememberRemote(remote.books, remote.pageStates);
+      rememberRemote(remote.books, remote.pageStates, remote.bookmarks);
       backupMessage = '已合併雲端備份';
     } else {
       const snapshot = await records();
@@ -900,8 +905,11 @@ function sync(restoreOnly = false) {
       const states = snapshot.filter(book => !book.deleted)
         .map(book => [book.id, readPageState('pagekeep-book-storage-' + book.id)])
         .filter(([, state]) => state.revision);
-      await uploadBackup(remote.id, snapshot, states);
-      rememberRemote(snapshot, states);
+      const bookmarks = snapshot.filter(book => !book.deleted)
+        .map(book => [book.id, readBookmark(bookmarkKeyFor(book.id))])
+        .filter(([, bookmark]) => bookmark);
+      await uploadBackup(remote.id, snapshot, states, bookmarks);
+      rememberRemote(snapshot, states, bookmarks);
       localStorage.setItem('pagekeep-last-backup', new Date().toISOString());
       backupMessage = '備份完成';
     }
@@ -913,7 +921,7 @@ function sync(restoreOnly = false) {
     syncStage = '';
     syncOperation = undefined;
     updateBackupStatus();
-    if (!restoreOnly && backupMessage === '備份完成' && pendingBackup().length) scheduleBackup();
+    if (['備份完成', '已合併雲端備份'].includes(backupMessage) && pendingBackup().length) scheduleBackup();
   });
   return syncOperation;
 }
@@ -1535,14 +1543,59 @@ function offlineHint(target, html) {
 }
 let readingSession;
 
-function bookmarkPosition(key) {
+function storedPosition(key) {
   const value = localStorage.getItem(key);
   const position = Number(value);
   return value !== null && Number.isFinite(position) && position >= 0 ? position : null;
 }
 
+function bookmarkKeyFor(id) {
+  return 'pagekeep-bookmark-' + id;
+}
+
+function validBookmark(bookmark) {
+  return bookmark && Number.isFinite(bookmark.updated) && bookmark.updated >= 0 &&
+    typeof bookmark.revision === 'string' && bookmark.revision.length > 0 &&
+    (bookmark.position === null || (Number.isFinite(bookmark.position) && bookmark.position >= 0));
+}
+
+function readBookmark(key) {
+  const stored = localStorage.getItem(key);
+  if (stored === null) return null;
+  try {
+    const bookmark = JSON.parse(stored);
+    if (validBookmark(bookmark)) return bookmark;
+    if (typeof bookmark === 'number' && Number.isFinite(bookmark) && bookmark >= 0) {
+      return {position: bookmark, updated: 0, revision: 'legacy-' + bookmark};
+    }
+  } catch {}
+  return null;
+}
+
+function mergeBookmarks(bookmarks) {
+  if (!Array.isArray(bookmarks) || !bookmarks.every(item =>
+    Array.isArray(item) && typeof item[0] === 'string' && validBookmark(item[1]))) {
+    throw new Error('雲端書籤格式不符');
+  }
+  for (const [id, remote] of bookmarks) {
+    const key = bookmarkKeyFor(id);
+    const local = readBookmark(key);
+    if (!local || remote.updated > local.updated ||
+        (remote.updated === local.updated && remote.revision > local.revision)) {
+      localStorage.setItem(key, JSON.stringify(remote));
+    }
+  }
+}
+
+function saveBookmark(key, position) {
+  const updated = Math.max(Date.now(), (readBookmark(key)?.updated ?? 0) + 1);
+  localStorage.setItem(key, JSON.stringify({position, updated, revision: crypto.randomUUID()}));
+  updateBackupStatus();
+  scheduleBackup();
+}
+
 function refreshBookmarkMenu() {
-  const marked = readingSession && bookmarkPosition(readingSession.bookmarkKey) !== null;
+  const marked = readingSession && readBookmark(readingSession.bookmarkKey)?.position != null;
   $('reader-bookmark').hidden = !readingSession;
   $('reader-bookmark').textContent = marked ? '更新書籤位置' : '加入書籤';
   $('reader-bookmark-remove').hidden = !marked;
@@ -1564,13 +1617,13 @@ $('reader-bookmark').onclick = run(async () => {
     $('reading-frame').contentWindow.postMessage({pagekeep: session.token, request: 'bookmark'}, '*');
   });
   if (readingSession !== session) return;
-  localStorage.setItem(session.bookmarkKey, String(Math.round(position)));
+  saveBookmark(session.bookmarkKey, Math.round(position));
   refreshBookmarkMenu();
   notify('已儲存書籤，下次開啟會回到這裡');
 });
 $('reader-bookmark-remove').onclick = run(() => {
   if (!readingSession) return;
-  localStorage.removeItem(readingSession.bookmarkKey);
+  saveBookmark(readingSession.bookmarkKey, null);
   refreshBookmarkMenu();
   notify('已移除書籤');
 });
@@ -1640,11 +1693,11 @@ function readingDocument(book, local) {
   const token = crypto.randomUUID();
   const key = 'pagekeep-scroll-' + book.id;
   const storageKey = 'pagekeep-book-storage-' + book.id;
-  const bookmarkKey = 'pagekeep-bookmark-' + book.id;
+  const bookmarkKey = bookmarkKeyFor(book.id);
   readingSession = {token, key, storageKey, bookmarkKey};
   const entries = JSON.stringify([...pageStorageEntries(storageKey)]).replace(/</g, '\\u003c');
   localStorage.setItem('pagekeep-last-read', book.id);
-  const saved = bookmarkPosition(bookmarkKey) ?? bookmarkPosition(key) ?? 0;
+  const saved = readBookmark(bookmarkKey)?.position ?? storedPosition(key) ?? 0;
   const script = `(() => {
     const send = (data) => parent.postMessage({pagekeep: ${JSON.stringify(token)}, ...data}, '*');
     const entries = new Map(${entries});
