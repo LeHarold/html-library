@@ -1779,6 +1779,7 @@ function readingDocument(book, local) {
   pageEntries.delete(alcptViewKey);
   const entries = JSON.stringify([...pageEntries]).replace(/</g, '\\u003c');
   const savedAlcptView = JSON.stringify(alcptView).replace(/</g, '\\u003c');
+  rememberBookOpened(book.id);
   localStorage.setItem('pagekeep-last-read', book.id);
   const saved = readBookmark(bookmarkKey)?.position ?? storedPosition(key) ?? 0;
   const script = `(() => {
@@ -1853,18 +1854,59 @@ function readingDocument(book, local) {
   return frameHTML(book.html, readingStyle(), true, script);
 }
 
-function updateResume() {
-  const id = localStorage.getItem('pagekeep-last-read');
-  const recent = loggedBooks.find(book => !book.deleted && book.id === id);
-  $('resume-shelf').hidden = !recent;
-  const link = $('resume-book');
-  if (recent) {
-    link.href = localLink(recent);
-    link.textContent = recent.title;
-  } else {
-    link.removeAttribute('href');
-    link.textContent = '';
+const readingHistoryPrefix = 'pagekeep-opened-';
+const resumeShelf = $('resume-shelf');
+const resumeFoldKey = 'pagekeep-resume-folded';
+resumeShelf.open = localStorage.getItem(resumeFoldKey) !== '1';
+resumeShelf.addEventListener('toggle', () => {
+  localStorage.setItem(resumeFoldKey, resumeShelf.open ? '0' : '1');
+});
+
+function rememberBookOpened(id) {
+  const previous = localStorage.getItem('pagekeep-last-read');
+  if (previous && !localStorage.getItem(readingHistoryPrefix + previous)) {
+    localStorage.setItem(readingHistoryPrefix + previous, '1');
   }
+  localStorage.setItem(readingHistoryPrefix + id, String(Date.now()));
 }
+
+function resumeBooks(books) {
+  const lastRead = localStorage.getItem('pagekeep-last-read');
+  const recent = [];
+  for (const book of books) {
+    if (book.deleted) continue;
+    const raw = localStorage.getItem(readingHistoryPrefix + book.id);
+    const opened = Number(raw);
+    if (raw && Number.isFinite(opened) && opened > 0) {
+      recent.push({book, opened});
+    } else if (book.id === lastRead) {
+      recent.push({book, opened: 1});
+    } else if (localStorage.getItem('pagekeep-scroll-' + book.id) !== null ||
+               localStorage.getItem('pagekeep-book-storage-' + book.id) !== null ||
+               readBookmark(bookmarkKeyFor(book.id))?.position != null) {
+      recent.push({book, opened: 0});
+    }
+  }
+  return recent.sort((a, b) => b.opened - a.opened || a.book.title.localeCompare(b.book.title, 'zh-Hant'));
+}
+
+function updateResume() {
+  const recent = resumeBooks(loggedBooks);
+  resumeShelf.hidden = !recent.length;
+  $('resume-count').textContent = recent.length ? '（' + recent.length + '）' : '';
+  const items = recent.map(({book}) => {
+    const item = document.createElement('li');
+    const link = document.createElement('a');
+    link.href = localLink(book);
+    link.textContent = book.title;
+    item.append(link);
+    return item;
+  });
+  $('resume-list').replaceChildren(...items);
+}
+
+window.addEventListener('storage', event => {
+  if (event.key?.startsWith(readingHistoryPrefix) || event.key === 'pagekeep-last-read') updateResume();
+});
 
 run(showRoute)();
