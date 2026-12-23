@@ -196,3 +196,10 @@ dialog{max-height:min(90dvh,calc(100dvh - env(safe-area-inset-top) - env(safe-ar
  #source,#source-lines,#source-highlight{font-size:16px}
  .reader-head>.reader-link,.reader-head>button,#reader-tools summary{min-height:44px}
 }
+
+#resume-shelf{margin-top:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+#resume-shelf summary{cursor:pointer;padding:11px 14px;font-weight:650}
+#resume-count{color:var(--muted);font-size:13px;font-weight:400}
+#resume-list{margin:0;padding:0 14px 7px;list-style:none;max-height:40dvh;overflow:auto;overscroll-behavior:contain}
+#resume-list li+li{border-top:1px solid var(--line)}
+#resume-list a{display:flex;align-items:center;min-height:44px;padding:8px 0;color:var(--green);text-underline-offset:3px;overflow-wrap:anywhere}
