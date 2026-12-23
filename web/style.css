@@ -118,7 +118,15 @@ button.primary,.logo{background:var(--accent);border-color:var(--accent);color:v
 .reader-head{position:relative;z-index:1;min-height:32px;padding:0 max(4px,env(safe-area-inset-right)) 0 max(4px,env(safe-area-inset-left));gap:3px;flex-wrap:nowrap}
 .reader-head>.reader-link,.reader-head>button,#reader-tools summary{min-height:31px;display:inline-flex;align-items:center;padding:0 8px;border:0;border-radius:5px;background:transparent;color:var(--green);font-size:13px;white-space:nowrap}
 .reader-head>.reader-link:hover,.reader-head>button:hover,#reader-tools summary:hover{background:var(--control)}
-#reader-tools{position:relative;border:0;padding:0;margin-left:auto}
+#reader-find-toggle{margin-left:auto}
+#reader-tools{position:relative;border:0;padding:0;margin-left:0}
+#reader-find-toggle[aria-expanded=true],#reader-zoom-toggle[aria-expanded=true]{background:var(--control)}
+.reader-bar{display:flex;align-items:center;gap:6px;padding:6px max(8px,env(safe-area-inset-right)) 6px max(8px,env(safe-area-inset-left));border-bottom:1px solid var(--line);background:var(--surface)}
+.reader-bar button{min-height:36px;min-width:36px;padding:4px 8px;flex-shrink:0}
+#reader-find-input{flex:1;min-width:0;min-height:36px;padding:6px 10px}
+#reader-find-count{font-size:12px;color:var(--muted);white-space:nowrap;min-width:44px;text-align:center}
+#reader-zoom-range{flex:1;min-width:80px;padding:0;border:0;background:transparent;accent-color:var(--green)}
+#reader-settings-zoom-value{font-weight:400;color:var(--muted);margin-left:6px}
 #reader-tools summary{list-style:none}
 #reader-tools summary::-webkit-details-marker{display:none}
 #reader-tools nav{position:absolute;right:0;top:100%;width:max-content;max-width:min(260px,90vw);padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);box-shadow:0 4px 16px #0002;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -194,7 +202,9 @@ dialog{max-height:min(90dvh,calc(100dvh - env(safe-area-inset-top) - env(safe-ar
  .intro{padding:20px 0 14px;gap:10px}
  .shelf-head{margin:14px 0 12px;gap:7px}
  #source,#source-lines,#source-highlight{font-size:16px}
- .reader-head>.reader-link,.reader-head>button,#reader-tools summary{min-height:44px}
+ .reader-head>.reader-link,.reader-head>button,#reader-tools summary{min-height:44px;padding:0 6px}
+ #reader-find-input{font-size:16px;min-height:44px}
+ .reader-bar button{min-height:44px;min-width:44px}
 }
 
 #resume-shelf{margin-top:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}

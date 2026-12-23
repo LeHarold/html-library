@@ -1,6 +1,7 @@
 import {authorize, connected, driveConnected, driveBackup, uploadBackup, googleConfigured, shareConfigured, shareRequest} from './cloud.js?v=19';
 import {folderImport} from './folder-import.js?v=12';
 import {htmlArchive} from './html-zip.js';
+import {createReaderTools, viewerBridgeScript} from './reader-tools.js?v=22';
 
 const $ = id => document.getElementById(id);
 const colors = ['#4b6350', '#82674f', '#586477', '#84635f', '#68734b', '#594d68'];
@@ -959,6 +960,29 @@ window.addEventListener('storage', event => {
 setInterval(updateBackupStatus, 30000);
 
 const reader = $('reader');
+const readerTools = createReaderTools({
+  elements: {
+    findToggle: $('reader-find-toggle'),
+    findBar: $('reader-find-bar'),
+    findInput: $('reader-find-input'),
+    findCount: $('reader-find-count'),
+    findPrev: $('reader-find-prev'),
+    findNext: $('reader-find-next'),
+    findClose: $('reader-find-close'),
+    zoomToggle: $('reader-zoom-toggle'),
+    zoomBar: $('reader-zoom-bar'),
+    zoomOut: $('reader-zoom-out'),
+    zoomRange: $('reader-zoom-range'),
+    zoomIn: $('reader-zoom-in'),
+    zoomReset: $('reader-zoom-reset'),
+    zoomClose: $('reader-zoom-close'),
+    settingsZoom: $('reader-settings-zoom'),
+    settingsZoomValue: $('reader-settings-zoom-value')
+  },
+  getSession: () => readingSession,
+  getFrame: () => $('reading-frame'),
+  isReaderActive: () => !reader.hidden
+});
 const fullscreen = $('reading-fullscreen');
 fullscreen.hidden = !document.fullscreenEnabled || !document.documentElement.requestFullscreen;
 fullscreen.onclick = run(async () => {
@@ -1141,6 +1165,7 @@ function showBook(book, local = false) {
     }, 1000);
   };
   frame.srcdoc = readingDocument(book, local);
+  readerTools.setEnabled(true);
   refreshBookmarkMenu();
   $('reader-login').hidden = true;
 }
@@ -1189,7 +1214,10 @@ async function showRoute() {
       }
       throw error;
     }
-  } catch (error) { $('reading-status').textContent = error.message; }
+  } catch (error) {
+    readerTools.setEnabled(false);
+    $('reading-status').textContent = error.message;
+  }
 }
 
 window.addEventListener('beforeinstallprompt', event => {
@@ -1595,15 +1623,15 @@ function saveBookmark(key, position) {
 }
 
 function refreshBookmarkMenu() {
-  const marked = readingSession && readBookmark(readingSession.bookmarkKey)?.position != null;
-  $('reader-bookmark').hidden = !readingSession;
+  const marked = readingSession?.local && readBookmark(readingSession.bookmarkKey)?.position != null;
+  $('reader-bookmark').hidden = !readingSession?.local;
   $('reader-bookmark').textContent = marked ? '更新書籤位置' : '加入書籤';
   $('reader-bookmark-remove').hidden = !marked;
 }
 
 $('reader-bookmark').onclick = run(async () => {
   const session = readingSession;
-  if (!session || session.bookmarkRequest) return;
+  if (!session?.local || session.bookmarkRequest) return;
   const position = await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       session.bookmarkRequest = undefined;
@@ -1622,7 +1650,7 @@ $('reader-bookmark').onclick = run(async () => {
   notify('已儲存書籤，下次開啟會回到這裡');
 });
 $('reader-bookmark-remove').onclick = run(() => {
-  if (!readingSession) return;
+  if (!readingSession?.local) return;
   saveBookmark(readingSession.bookmarkKey, null);
   refreshBookmarkMenu();
   notify('已移除書籤');
@@ -1681,6 +1709,8 @@ window.addEventListener('keydown', event => {
 window.addEventListener('message', event => {
   if (!readingSession || event.source !== $('reading-frame').contentWindow ||
       event.data?.pagekeep !== readingSession.token) return;
+  if (readerTools.handleMessage(event.data)) return;
+  if (!readingSession.local) return;
   if (event.data.alcptView) {
     saveAlcptView(readingSession.storageKey, event.data.alcptView);
   } else if (event.data.bookmark === true && Number.isFinite(event.data.y) && event.data.y >= 0) {
@@ -1768,12 +1798,17 @@ function saveAlcptView(key, state) {
 
 function readingDocument(book, local) {
   readingSession = undefined;
-  if (!local) return frameHTML(book.html, readingStyle());
   const token = crypto.randomUUID();
+  const initialZoom = readerTools.prepareBook(book, local);
+  const toolsScript = viewerBridgeScript(token, initialZoom);
+  if (!local) {
+    readingSession = {token, local: false};
+    return frameHTML(book.html, readingStyle(), true, toolsScript);
+  }
   const key = 'pagekeep-scroll-' + book.id;
   const storageKey = 'pagekeep-book-storage-' + book.id;
   const bookmarkKey = bookmarkKeyFor(book.id);
-  readingSession = {token, key, storageKey, bookmarkKey};
+  readingSession = {token, local: true, key, storageKey, bookmarkKey};
   const pageEntries = pageStorageEntries(storageKey);
   const alcptView = pageEntries.get(alcptViewKey) || 'null';
   pageEntries.delete(alcptViewKey);
@@ -1851,7 +1886,7 @@ function readingDocument(book, local) {
       if (!isAlcpt || !state) requestAnimationFrame(() => scrollTo(0, ${Number.isFinite(saved) ? saved : 0}));
     });
   })();`;
-  return frameHTML(book.html, readingStyle(), true, script);
+  return frameHTML(book.html, readingStyle(), true, toolsScript + '\n' + script);
 }
 
 const readingHistoryPrefix = 'pagekeep-opened-';

@@ -11,9 +11,9 @@
 <link rel="icon" href="./icon.svg">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="stylesheet" href="./style.css?v=21">
+<link rel="stylesheet" href="./style.css?v=22">
 <script defer src="./config.js"></script>
-<script type="module" src="./app.js?v=21"></script>
+<script type="module" src="./app.js?v=22"></script>
 </head>
 <body>
 <header class="top"><a class="brand" href="./"><span class="logo">▤</span><span>藏頁 <small>PAGEKEEP</small></span></a><div class="top-actions"><button id="install" hidden>安裝</button><button id="library-settings" type="button">書庫設定</button><button id="cloud">☁　Google Drive</button></div></header>
@@ -31,10 +31,27 @@
 <a id="reader-back" class="reader-link" href="./">← 書庫</a>
 <button id="reading-fullscreen" hidden type="button">全螢幕</button>
 <button id="reader-login" hidden type="button">Google 登入</button>
+<button id="reader-find-toggle" type="button" aria-expanded="false" aria-controls="reader-find-bar" disabled>搜尋</button>
+<button id="reader-zoom-toggle" type="button" aria-expanded="false" aria-controls="reader-zoom-bar" aria-label="縮放比例" disabled>100%</button>
 <details id="reader-tools"><summary>操作</summary><nav aria-label="書頁操作" aria-describedby="reader-sandbox-note">
 <button id="reader-edit" type="button">編輯</button><button id="reader-source" type="button">原始碼</button><button id="reader-download" type="button">下載</button><button id="reader-share" type="button">分享</button><button id="reader-duplicate" type="button">複製一份</button><a id="reader-new-tab" class="reader-link" target="_blank" rel="noopener">新分頁</a><a id="reader-prev" class="reader-link" hidden>上一頁</a><a id="reader-next" class="reader-link" hidden>下一頁</a><a id="reading-clean" class="reader-link" href="#" target="_blank" rel="noopener noreferrer" hidden>純淨檢視／列印</a><button id="reader-history" type="button" hidden>版本歷史</button><button id="reader-bookmark" type="button" hidden>加入書籤</button><button id="reader-bookmark-remove" type="button" hidden>移除書籤</button><button id="reading-settings" type="button">閱讀設定</button>
 </nav><p id="reader-sandbox-note" class="visually-hidden">沙盒停用表單送出與彈出視窗。</p></details>
-</div><p id="reading-status" role="status"></p><iframe id="reading-frame" title="書頁內容" sandbox="" hidden></iframe></section>
+</div>
+<div id="reader-find-bar" class="reader-bar" role="search" aria-label="書頁內搜尋" hidden>
+<input id="reader-find-input" type="search" placeholder="在書頁內搜尋…" aria-label="書頁內搜尋關鍵字" autocomplete="off">
+<span id="reader-find-count" role="status" aria-live="polite"></span>
+<button id="reader-find-prev" type="button" aria-label="上一筆" disabled>↑</button>
+<button id="reader-find-next" type="button" aria-label="下一筆" disabled>↓</button>
+<button id="reader-find-close" type="button" aria-label="關閉搜尋">×</button>
+</div>
+<div id="reader-zoom-bar" class="reader-bar" aria-label="書頁縮放" hidden>
+<button id="reader-zoom-out" type="button" aria-label="縮小">−</button>
+<input id="reader-zoom-range" type="range" min="10" max="200" step="10" value="100" aria-label="縮放比例滑桿">
+<button id="reader-zoom-in" type="button" aria-label="放大">＋</button>
+<button id="reader-zoom-reset" type="button">重設</button>
+<button id="reader-zoom-close" type="button" aria-label="關閉縮放">×</button>
+</div>
+<p id="reading-status" role="status"></p><iframe id="reading-frame" title="書頁內容" sandbox="" hidden></iframe></section>
 </main>
 <footer><span>藏頁 · HTML 書庫</span><span id="summary">本機儲存</span></footer>
 <div id="notice" hidden><span id="notice-message" role="status"></span><button id="undo-delete" type="button" hidden>復原</button></div>
@@ -71,7 +88,7 @@
 <dialog id="reader-settings" aria-labelledby="reader-settings-title">
 <div class="dialog-head"><h2 id="reader-settings-title">閱讀設定</h2><button type="button" data-close aria-label="關閉">×</button></div>
 <label>書頁排版<select id="reader-theme"><option value="original">原始版面</option><option value="paper">紙本</option><option value="warm">暖黃</option><option value="dark">深色</option></select></label>
-<p class="muted">隔離沙盒停用表單送出、alert() 與彈出視窗。</p><p id="reading-book-name"></p><p id="reader-offline" class="muted" hidden></p><div id="reading-typography"><label>字級<input id="reader-font" type="range" min="14" max="28" value="18"></label><label>行距<input id="reader-leading" type="range" min="1.2" max="2.2" step="0.1" value="1.6"></label><label>閱讀寬度<input id="reader-width" type="range" min="40" max="100" value="72"></label></div>
+<p class="muted">隔離沙盒停用表單送出、alert() 與彈出視窗。</p><p id="reading-book-name"></p><p id="reader-offline" class="muted" hidden></p><label>書頁縮放 <span id="reader-settings-zoom-value">100%</span><input id="reader-settings-zoom" type="range" min="10" max="200" step="10" value="100"></label><div id="reading-typography"><label>字級<input id="reader-font" type="range" min="14" max="28" value="18"></label><label>行距<input id="reader-leading" type="range" min="1.2" max="2.2" step="0.1" value="1.6"></label><label>閱讀寬度<input id="reader-width" type="range" min="40" max="100" value="72"></label></div>
 </dialog>
 <dialog id="batch-tag-dialog" aria-labelledby="batch-tag-title"><form id="batch-tag-form">
 <div class="dialog-head"><h2 id="batch-tag-title">加標籤</h2><button type="button" data-close aria-label="關閉">×</button></div>
