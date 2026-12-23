@@ -1133,6 +1133,7 @@ function showBook(book, local = false) {
     }, 1000);
   };
   frame.srcdoc = readingDocument(book, local);
+  refreshBookmarkMenu();
   $('reader-login').hidden = true;
 }
 
@@ -1534,6 +1535,46 @@ function offlineHint(target, html) {
 }
 let readingSession;
 
+function bookmarkPosition(key) {
+  const value = localStorage.getItem(key);
+  const position = Number(value);
+  return value !== null && Number.isFinite(position) && position >= 0 ? position : null;
+}
+
+function refreshBookmarkMenu() {
+  const marked = readingSession && bookmarkPosition(readingSession.bookmarkKey) !== null;
+  $('reader-bookmark').hidden = !readingSession;
+  $('reader-bookmark').textContent = marked ? '更新書籤位置' : '加入書籤';
+  $('reader-bookmark-remove').hidden = !marked;
+}
+
+$('reader-bookmark').onclick = run(async () => {
+  const session = readingSession;
+  if (!session || session.bookmarkRequest) return;
+  const position = await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      session.bookmarkRequest = undefined;
+      reject(new Error('目前無法取得書頁位置，請等書頁載入後再試'));
+    }, 1500);
+    session.bookmarkRequest = value => {
+      clearTimeout(timeout);
+      session.bookmarkRequest = undefined;
+      resolve(value);
+    };
+    $('reading-frame').contentWindow.postMessage({pagekeep: session.token, request: 'bookmark'}, '*');
+  });
+  if (readingSession !== session) return;
+  localStorage.setItem(session.bookmarkKey, String(Math.round(position)));
+  refreshBookmarkMenu();
+  notify('已儲存書籤，下次開啟會回到這裡');
+});
+$('reader-bookmark-remove').onclick = run(() => {
+  if (!readingSession) return;
+  localStorage.removeItem(readingSession.bookmarkKey);
+  refreshBookmarkMenu();
+  notify('已移除書籤');
+});
+
 function validPageState(state) {
   return state && Number.isFinite(state.updated) && typeof state.revision === 'string' &&
     Array.isArray(state.entries) && state.entries.every(entry => Array.isArray(entry) && entry.length === 2 &&
@@ -1583,7 +1624,9 @@ window.addEventListener('keydown', event => {
 window.addEventListener('message', event => {
   if (!readingSession || event.source !== $('reading-frame').contentWindow ||
       event.data?.pagekeep !== readingSession.token) return;
-  if (event.data.storage) {
+  if (event.data.bookmark === true && Number.isFinite(event.data.y) && event.data.y >= 0) {
+    readingSession.bookmarkRequest?.(event.data.y);
+  } else if (event.data.storage) {
     savePageStorage(readingSession.storageKey, event.data.storage);
   } else if (event.data.direction === -1 || event.data.direction === 1) {
     if (!document.querySelector('dialog[open]')) turnPage(event.data.direction);
@@ -1597,10 +1640,11 @@ function readingDocument(book, local) {
   const token = crypto.randomUUID();
   const key = 'pagekeep-scroll-' + book.id;
   const storageKey = 'pagekeep-book-storage-' + book.id;
-  readingSession = {token, key, storageKey};
+  const bookmarkKey = 'pagekeep-bookmark-' + book.id;
+  readingSession = {token, key, storageKey, bookmarkKey};
   const entries = JSON.stringify([...pageStorageEntries(storageKey)]).replace(/</g, '\\u003c');
   localStorage.setItem('pagekeep-last-read', book.id);
-  const saved = Math.max(0, Number(localStorage.getItem(key)) || 0);
+  const saved = bookmarkPosition(bookmarkKey) ?? bookmarkPosition(key) ?? 0;
   const script = `(() => {
     const send = (data) => parent.postMessage({pagekeep: ${JSON.stringify(token)}, ...data}, '*');
     const entries = new Map(${entries});
@@ -1646,6 +1690,11 @@ function readingDocument(book, local) {
       }
     });
     Object.defineProperty(window, 'localStorage', {configurable:true, get: () => storage});
+    addEventListener('message', event => {
+      if (event.source === parent && event.data?.pagekeep === ${JSON.stringify(token)} && event.data.request === 'bookmark') {
+        send({bookmark: true, y: scrollY});
+      }
+    });
     let timer;
     addEventListener('scroll', () => {
       clearTimeout(timer);
