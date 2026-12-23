@@ -96,13 +96,13 @@ async function drive(path, options = {}) {
 export async function driveBackup() {
   const query = new URLSearchParams({spaces: 'appDataFolder', q: "name = 'pagekeep-backup.json' and trashed = false", fields: 'files(id),nextPageToken', orderBy: 'modifiedTime desc'});
   const {files} = await drive('drive/v3/files?' + query);
-  if (!files.length) return {id: null, books: [], pageStates: []};
+  if (!files.length) return {id: null, books: [], pageStates: [], bookmarks: []};
   const data = await drive('drive/v3/files/' + files[0].id + '?alt=media');
   if (data.version !== 1 || !Array.isArray(data.books)) throw new Error('無法辨識備份格式');
-  return {id: files[0].id, books: data.books, pageStates: data.pageStates ?? []};
+  return {id: files[0].id, books: data.books, pageStates: data.pageStates ?? [], bookmarks: data.bookmarks ?? []};
 }
 
-export function uploadBackup(id, books, pageStates) {
+export function uploadBackup(id, books, pageStates, bookmarks) {
   const boundary = 'pagekeep-' + crypto.randomUUID();
   const metadata = id ? {name: 'pagekeep-backup.json'} : {name: 'pagekeep-backup.json', parents: ['appDataFolder']};
   return drive('upload/drive/v3/files' + (id ? '/' + id : '') + '?uploadType=multipart', {
@@ -110,7 +110,7 @@ export function uploadBackup(id, books, pageStates) {
     headers: {'Content-Type': 'multipart/related; boundary=' + boundary},
     body: '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' +
       JSON.stringify(metadata) + '\r\n--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' +
-      JSON.stringify({version: 1, books, pageStates}) + '\r\n--' + boundary + '--'
+      JSON.stringify({version: 1, books, pageStates, bookmarks}) + '\r\n--' + boundary + '--'
   });
 }
 
