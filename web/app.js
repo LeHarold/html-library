@@ -1655,7 +1655,11 @@ function savePageStorage(key, change) {
     const entries = pageStorageEntries(key);
     if (change.operation === 'set') entries.set(change.key, change.value);
     else if (change.operation === 'remove') entries.delete(change.key);
-    else entries.clear();
+    else {
+      const view = entries.get(alcptViewKey);
+      entries.clear();
+      if (view) entries.set(alcptViewKey, view);
+    }
     const previous = readPageState(key);
     const updated = Math.max(Date.now(), previous.updated + 1);
     localStorage.setItem(key, JSON.stringify({entries: [...entries], updated, revision: crypto.randomUUID()}));
@@ -1677,7 +1681,9 @@ window.addEventListener('keydown', event => {
 window.addEventListener('message', event => {
   if (!readingSession || event.source !== $('reading-frame').contentWindow ||
       event.data?.pagekeep !== readingSession.token) return;
-  if (event.data.bookmark === true && Number.isFinite(event.data.y) && event.data.y >= 0) {
+  if (event.data.alcptView) {
+    saveAlcptView(readingSession.storageKey, event.data.alcptView);
+  } else if (event.data.bookmark === true && Number.isFinite(event.data.y) && event.data.y >= 0) {
     readingSession.bookmarkRequest?.(event.data.y);
   } else if (event.data.storage) {
     savePageStorage(readingSession.storageKey, event.data.storage);
@@ -1687,6 +1693,79 @@ window.addEventListener('message', event => {
     try { localStorage.setItem(readingSession.key, String(Math.round(event.data.y))); } catch {}
   }
 });
+function installAlcptResume(saved, send) {
+  const form = document.getElementById('formSelect');
+  const expand = document.getElementById('btnToggleExpandAll');
+  if (!form || !expand) return;
+  const questionPattern = /^qcard-\d{3}-\d{3}$/;
+  const expanded = () => /收合|收起|摺疊|折疊/.test(expand.textContent);
+  let restoring = true;
+  let last = '';
+  function capture() {
+    const cards = [...document.querySelectorAll('[id^="qcard-"]')].filter(card => questionPattern.test(card.id));
+    const question = cards.find(card => card.getBoundingClientRect().bottom > 8) || cards.at(-1);
+    return {form: form.value, question: question?.id || '', expanded: expanded()};
+  }
+  function save() {
+    if (restoring) return;
+    const state = capture();
+    const serialized = JSON.stringify(state);
+    if (serialized === last) return;
+    last = serialized;
+    send({alcptView: state});
+  }
+  function frame() { return new Promise(resolve => requestAnimationFrame(resolve)); }
+  async function restore() {
+    try {
+      if (saved && Array.from(form.options).some(option => option.value === saved.form)) {
+        if (form.value !== saved.form) {
+          form.value = saved.form;
+          form.dispatchEvent(new Event('change', {bubbles: true}));
+        }
+        await frame();
+        if (expanded() !== saved.expanded) expand.click();
+        if (questionPattern.test(saved.question)) {
+          for (let page = 0; page < 4; page++) {
+            await frame();
+            const card = document.getElementById(saved.question);
+            if (card) { card.scrollIntoView({block: 'start'}); break; }
+            const next = document.getElementById('btnNextPage');
+            if (!next || next.disabled || page === 3) break;
+            next.click();
+          }
+        }
+        await frame();
+        last = JSON.stringify(capture());
+      } else {
+        last = JSON.stringify(capture());
+      }
+    } finally { restoring = false; }
+  }
+  let queued = false;
+  function queueSave() {
+    if (restoring || queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; save(); });
+  }
+  document.addEventListener('change', queueSave);
+  document.addEventListener('click', queueSave);
+  addEventListener('scroll', queueSave, {passive: true});
+  addEventListener('pagehide', save);
+  restore();
+}
+
+const alcptViewKey = 'pagekeep:alcpt-reading-view';
+
+function saveAlcptView(key, state) {
+  if (!state || typeof state.form !== 'string' || state.form.length > 100 ||
+      typeof state.question !== 'string' || (state.question && !/^qcard-\d{3}-\d{3}$/.test(state.question)) ||
+      typeof state.expanded !== 'boolean') return;
+  const value = JSON.stringify({form: state.form, question: state.question, expanded: state.expanded});
+  if (pageStorageEntries(key).get(alcptViewKey) !== value) {
+    savePageStorage(key, {operation: 'set', key: alcptViewKey, value});
+  }
+}
+
 function readingDocument(book, local) {
   readingSession = undefined;
   if (!local) return frameHTML(book.html, readingStyle());
@@ -1695,7 +1774,11 @@ function readingDocument(book, local) {
   const storageKey = 'pagekeep-book-storage-' + book.id;
   const bookmarkKey = bookmarkKeyFor(book.id);
   readingSession = {token, key, storageKey, bookmarkKey};
-  const entries = JSON.stringify([...pageStorageEntries(storageKey)]).replace(/</g, '\\u003c');
+  const pageEntries = pageStorageEntries(storageKey);
+  const alcptView = pageEntries.get(alcptViewKey) || 'null';
+  pageEntries.delete(alcptViewKey);
+  const entries = JSON.stringify([...pageEntries]).replace(/</g, '\\u003c');
+  const savedAlcptView = JSON.stringify(alcptView).replace(/</g, '\\u003c');
   localStorage.setItem('pagekeep-last-read', book.id);
   const saved = readBookmark(bookmarkKey)?.position ?? storedPosition(key) ?? 0;
   const script = `(() => {
@@ -1759,7 +1842,13 @@ function readingDocument(book, local) {
       send({y:scrollY});
       send({direction:event.key === 'ArrowLeft' ? -1 : 1});
     });
-    addEventListener('load', () => requestAnimationFrame(() => scrollTo(0, ${Number.isFinite(saved) ? saved : 0})));
+    addEventListener('load', () => {
+      let state;
+      try { state = JSON.parse(${savedAlcptView}); } catch {}
+      const isAlcpt = document.getElementById('formSelect') && document.getElementById('btnToggleExpandAll');
+      if (isAlcpt) (${installAlcptResume.toString()})(state, send);
+      if (!isAlcpt || !state) requestAnimationFrame(() => scrollTo(0, ${Number.isFinite(saved) ? saved : 0}));
+    });
   })();`;
   return frameHTML(book.html, readingStyle(), true, script);
 }
