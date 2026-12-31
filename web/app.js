@@ -1081,9 +1081,15 @@ function readingStyle() {
     const highContrast = theme === 'contrast';
     const ink = highContrast ? '#fff' : '#171717';
     const surface = highContrast ? '#000' : '#fff';
+    const alternateRow = highContrast ? '#191919' : '#f2f4f6';
     return `html { color-scheme: only ${highContrast ? 'dark' : 'light'} !important; ${highContrast ? 'filter: grayscale(1) !important;' : ''} }
 html, body { background: ${surface} !important; color: ${ink} !important; }
 body *, body *::before, body *::after { color: ${ink} !important; background-color: transparent !important; text-shadow: none !important; }
+/* Sticky cells need an opaque surface as the table scrolls underneath them. */
+body :is(table, thead, tbody, tfoot, tr, th, td, col, colgroup) { background-image: none !important; }
+body :is(table, th, td) { background-color: ${surface} !important; color: ${ink} !important; }
+body tbody > tr:nth-child(even) > :is(th, td) { background-color: ${alternateRow} !important; }
+body :is(th, td)::before, body :is(th, td)::after { background-image: none !important; }
 body :is(button, input, select, textarea, summary) { background-color: ${surface} !important; border-color: ${ink} !important; }
 body a { color: ${highContrast ? '#fff' : '#0645ad'} !important; text-decoration: underline !important; }
 ${highContrast ? 'body *, body *::before, body *::after { border-color: #fff !important; box-shadow: none !important; } body :not(img, canvas, video, svg) { background-image: none !important; }' : ''}`;
