@@ -13,7 +13,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="stylesheet" href="./style.css?v=22">
 <script defer src="./config.js"></script>
-<script type="module" src="./app.js?v=22"></script>
+<script type="module" src="./app.js?v=23"></script>
 </head>
 <body>
 <header class="top"><a class="brand" href="./"><span class="logo">▤</span><span>藏頁 <small>PAGEKEEP</small></span></a><div class="top-actions"><button id="install" hidden>安裝</button><button id="library-settings" type="button">書庫設定</button><button id="cloud">☁　Google Drive</button></div></header>
@@ -29,7 +29,7 @@
 <section id="reader" aria-label="書頁閱讀器" hidden>
 <div class="reader-head">
 <a id="reader-back" class="reader-link" href="./">← 書庫</a>
-<button id="reading-fullscreen" hidden type="button">全螢幕</button>
+<button id="reading-fullscreen" hidden type="button">進入全螢幕</button>
 <button id="reader-login" hidden type="button">Google 登入</button>
 <button id="reader-find-toggle" type="button" aria-expanded="false" aria-controls="reader-find-bar" disabled>搜尋</button>
 <button id="reader-zoom-toggle" type="button" aria-expanded="false" aria-controls="reader-zoom-bar" aria-label="縮放比例" disabled>100%</button>
@@ -87,7 +87,7 @@
 </dialog>
 <dialog id="reader-settings" aria-labelledby="reader-settings-title">
 <div class="dialog-head"><h2 id="reader-settings-title">閱讀設定</h2><button type="button" data-close aria-label="關閉">×</button></div>
-<label>書頁排版<select id="reader-theme"><option value="original">原始版面</option><option value="paper">紙本</option><option value="warm">暖黃</option><option value="dark">深色</option></select></label>
+<label>書頁排版<select id="reader-theme"><option value="original">原色／原始版面</option><option value="light">強制淺色</option><option value="gray">灰階</option><option value="contrast">高對比黑白</option><option value="paper">紙本</option><option value="warm">暖黃</option><option value="dark">深色</option></select></label>
 <p class="muted">隔離沙盒停用表單送出、alert() 與彈出視窗。</p><p id="reading-book-name"></p><p id="reader-offline" class="muted" hidden></p><label>書頁縮放 <span id="reader-settings-zoom-value">100%</span><input id="reader-settings-zoom" type="range" min="10" max="200" step="10" value="100"></label><div id="reading-typography"><label>字級<input id="reader-font" type="range" min="14" max="28" value="18"></label><label>行距<input id="reader-leading" type="range" min="1.2" max="2.2" step="0.1" value="1.6"></label><label>閱讀寬度<input id="reader-width" type="range" min="40" max="100" value="72"></label></div>
 </dialog>
 <dialog id="batch-tag-dialog" aria-labelledby="batch-tag-title"><form id="batch-tag-form">
