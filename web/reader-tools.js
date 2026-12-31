@@ -276,7 +276,15 @@ export function viewerBridgeScript(token, initialZoom = DEFAULT_ZOOM) {
     addEventListener('message', event => {
       if (event.source !== parent || event.data?.pagekeep !== token) return;
       const request = event.data.request;
-      if (request === 'zoom') {
+      if (request === 'reading-style' && typeof event.data.css === 'string') {
+        let style = document.head.querySelector('style[data-pagekeep-reading-style]');
+        if (!style) {
+          style = document.createElement('style');
+          style.setAttribute('data-pagekeep-reading-style', '');
+          document.head.append(style);
+        }
+        style.textContent = event.data.css;
+      } else if (request === 'zoom') {
         const raw = event.data.percent ?? (Number.isFinite(Number(event.data.scale)) ? Number(event.data.scale) * 100 : undefined);
         applyZoom(raw);
       } else if (request === 'find') {
