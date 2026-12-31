@@ -46,12 +46,31 @@ export function viewerBridgeScript(token, initialZoom = DEFAULT_ZOOM) {
     const MIN_ZOOM = ${MIN_ZOOM};
     const MAX_ZOOM = ${MAX_ZOOM};
     const MAX_MATCHES = 2000;
+    const SCROLL_THRESHOLD = 16;
     const FIND_STYLE_ATTR = 'data-pagekeep-find-style';
     const FIND_MARK_ATTR = 'data-pagekeep-find';
     const FIND_CURRENT_ATTR = 'data-pagekeep-find-current';
     const SKIP_SELECTOR = 'script,style,noscript,template,textarea,input,select,option,iframe,object,canvas,svg,math';
     const supportsCustomHighlight = typeof CSS !== 'undefined' && Boolean(CSS.highlights) && typeof Highlight === 'function';
     const supportsCssZoom = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('zoom', '0.5');
+    const scrollPositions = new WeakMap();
+    let viewportY = 0;
+    // Changing the toolbar height can clamp scroll at the end of a book.
+    addEventListener('resize', () => { viewportY = Math.max(0, scrollY); });
+    addEventListener('scroll', event => {
+      const target = event.target;
+      const viewport = target === document || target === window;
+      if (!viewport && (!(target instanceof HTMLElement) || target.scrollHeight <= target.clientHeight)) return;
+      const y = Math.max(0, viewport ? scrollY : target.scrollTop);
+      const previous = viewport ? viewportY : (scrollPositions.get(target) ?? 0);
+      if (y === previous || (y !== 0 && Math.abs(y - previous) < SCROLL_THRESHOLD)) return;
+      if (viewport) viewportY = y;
+      else scrollPositions.set(target, y);
+      send({readerScroll: y < previous ? 'up' : 'down'});
+    }, {capture: true, passive: true});
+    addEventListener('keydown', event => {
+      if (event.key === 'Escape') send({readerScroll: 'up'});
+    });
     let activeQuery = '';
     let activeMatches = [];
     let currentIndex = -1;

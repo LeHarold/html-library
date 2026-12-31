@@ -1,7 +1,7 @@
 import {authorize, connected, driveConnected, driveBackup, uploadBackup, googleConfigured, shareConfigured, shareRequest} from './cloud.js?v=19';
 import {folderImport} from './folder-import.js?v=12';
 import {htmlArchive} from './html-zip.js';
-import {createReaderTools, viewerBridgeScript} from './reader-tools.js?v=23';
+import {createReaderTools, viewerBridgeScript} from './reader-tools.js?v=24';
 
 const $ = id => document.getElementById(id);
 const colors = ['#4b6350', '#82674f', '#586477', '#84635f', '#68734b', '#594d68'];
@@ -1600,6 +1600,7 @@ function offlineHint(target, html) {
   target.textContent = external ? '此頁引用外部或相對路徑資源，離線時部分內容可能無法顯示。' : '';
 }
 let readingSession;
+const readerHead = $('reader').querySelector('.reader-head');
 
 function storedPosition(key) {
   const value = localStorage.getItem(key);
@@ -1739,6 +1740,16 @@ window.addEventListener('keydown', event => {
 window.addEventListener('message', event => {
   if (!readingSession || event.source !== $('reading-frame').contentWindow ||
       event.data?.pagekeep !== readingSession.token) return;
+  if (event.data.readerScroll === 'up') {
+    readerHead.hidden = false;
+    return;
+  }
+  if (event.data.readerScroll === 'down') {
+    if (!readerHead.matches(':focus-within') &&
+        !$('reader-tools').open && $('reader-find-bar').hidden && $('reader-zoom-bar').hidden &&
+        !document.querySelector('dialog[open]')) readerHead.hidden = true;
+    return;
+  }
   if (readerTools.handleMessage(event.data)) return;
   if (!readingSession.local) return;
   if (event.data.alcptView) {
@@ -1827,6 +1838,7 @@ function saveAlcptView(key, state) {
 }
 
 function readingDocument(book, local) {
+  readerHead.hidden = false;
   readingSession = undefined;
   const token = crypto.randomUUID();
   const initialZoom = readerTools.prepareBook(book, local);
