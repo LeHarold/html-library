@@ -1,7 +1,7 @@
 import {authorize, connected, driveConnected, driveBackup, uploadBackup, googleConfigured, shareConfigured, shareRequest} from './cloud.js?v=19';
 import {folderImport} from './folder-import.js?v=12';
 import {htmlArchive} from './html-zip.js';
-import {createReaderTools, viewerBridgeScript} from './reader-tools.js?v=22';
+import {createReaderTools, viewerBridgeScript} from './reader-tools.js?v=23';
 
 const $ = id => document.getElementById(id);
 const colors = ['#4b6350', '#82674f', '#586477', '#84635f', '#68734b', '#594d68'];
@@ -984,19 +984,25 @@ const readerTools = createReaderTools({
   isReaderActive: () => !reader.hidden
 });
 const fullscreen = $('reading-fullscreen');
-fullscreen.hidden = !document.fullscreenEnabled || !document.documentElement.requestFullscreen;
+function updateFullscreenButton() {
+  const active = Boolean(document.fullscreenElement);
+  fullscreen.hidden = !active && !(document.fullscreenEnabled && document.documentElement.requestFullscreen);
+  fullscreen.textContent = active ? '退出全螢幕' : '進入全螢幕';
+}
 fullscreen.onclick = run(async () => {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else if (document.fullscreenEnabled && document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
-      else throw new Error('fullscreen unavailable');
-    } catch {
-      throw new Error('此瀏覽器目前無法切換全螢幕');
-    }
-  });
-  document.addEventListener('fullscreenchange', () => {
-    fullscreen.textContent = document.fullscreenElement ? '離開全螢幕' : '全螢幕';
-  });
+  fullscreen.disabled = true;
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch {
+    throw new Error('此瀏覽器目前無法切換全螢幕');
+  } finally {
+    fullscreen.disabled = false;
+    updateFullscreenButton();
+  }
+});
+document.addEventListener('fullscreenchange', updateFullscreenButton);
+updateFullscreenButton();
 
 $('reader-back').href = libraryLink().href;
 $('reader-edit').onclick = () => edit(readingBook);
@@ -1034,6 +1040,7 @@ function frameHTML(html, style = '', interactive = true, bridge = '') {
   doc.head.prepend(policy, referrer);
   if (style) {
     const settings = doc.createElement('style');
+    settings.setAttribute('data-pagekeep-reading-style', '');
     settings.textContent = style;
     doc.head.append(settings);
   }
@@ -1052,11 +1059,15 @@ for (const id of readingPreferences) {
   $(id).oninput = () => {
     localStorage.setItem('pagekeep-' + id, $(id).value);
     updateTypography();
-    if (readingBook) showBook(readingBook, Boolean(readingBook.id));
+    if (readingSession) {
+      $('reading-frame').contentWindow?.postMessage({
+        pagekeep: readingSession.token, request: 'reading-style', css: readingStyle()
+      }, '*');
+    }
   };
 }
 function updateTypography() {
-  $('reading-typography').hidden = $('reader-theme').value === 'original';
+  $('reading-typography').hidden = ['original', 'light', 'gray', 'contrast'].includes($('reader-theme').value);
 }
 $('reading-settings').onclick = () => {
   updateTypography();
@@ -1065,6 +1076,18 @@ $('reading-settings').onclick = () => {
 function readingStyle() {
   const palettes = {paper: ['#f8f7f3','#262d26','#254631'], warm: ['#f3e5c7','#342b1c','#435e31'], dark: ['#1d231f','#e8ebe5','#a4c5af']};
   const theme = $('reader-theme').value;
+  if (theme === 'gray') return 'html { filter: grayscale(1) !important; }';
+  if (theme === 'light' || theme === 'contrast') {
+    const highContrast = theme === 'contrast';
+    const ink = highContrast ? '#fff' : '#171717';
+    const surface = highContrast ? '#000' : '#fff';
+    return `html { color-scheme: only ${highContrast ? 'dark' : 'light'} !important; ${highContrast ? 'filter: grayscale(1) !important;' : ''} }
+html, body { background: ${surface} !important; color: ${ink} !important; }
+body *, body *::before, body *::after { color: ${ink} !important; background-color: transparent !important; text-shadow: none !important; }
+body :is(button, input, select, textarea, summary) { background-color: ${surface} !important; border-color: ${ink} !important; }
+body a { color: ${highContrast ? '#fff' : '#0645ad'} !important; text-decoration: underline !important; }
+${highContrast ? 'body *, body *::before, body *::after { border-color: #fff !important; box-shadow: none !important; } body :not(img, canvas, video, svg) { background-image: none !important; }' : ''}`;
+  }
   if (!Object.hasOwn(palettes, theme)) return '';
   const [background, text, link] = palettes[theme];
   const font = $('reader-font').valueAsNumber;
