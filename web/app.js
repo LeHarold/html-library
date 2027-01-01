@@ -1,5 +1,6 @@
 import {authorize, connected, driveConnected, driveBackup, uploadBackup, googleConfigured, shareConfigured, shareRequest} from './cloud.js?v=19';
-import {folderImport} from './folder-import.js?v=12';
+import {folderImport} from './folder-import.js?v=13';
+import {markdownDocument} from './markdown.js';
 import {htmlArchive} from './html-zip.js';
 import {createReaderTools, viewerBridgeScript} from './reader-tools.js?v=24';
 
@@ -153,7 +154,7 @@ function drawBooks() {
   if (!books.length) {
     const empty = document.createElement('p');
     empty.className = 'empty';
-    empty.textContent = $('folder-filter').value ? '這個資料夾目前沒有符合條件的書頁。' : query ? '找不到符合搜尋的書頁。' : '書庫目前是空的。新增書頁或匯入 HTML 開始收藏。';
+    empty.textContent = $('folder-filter').value ? '這個資料夾目前沒有符合條件的書頁。' : query ? '找不到符合搜尋的書頁。' : '書庫目前是空的。新增書頁或匯入 HTML／Markdown 開始收藏。';
     if (!loggedBooks.some(book => !book.deleted)) {
       const sample = action('載入範例書頁', async () => {
         sample.disabled = true;
@@ -688,7 +689,11 @@ window.addEventListener('drop', run(async event => {
   await importFiles([...event.dataTransfer.files]);
 }));
 
-function importedBook(text, fallback) {
+function importedBook(text, filename) {
+  const fallback = filename.replace(/\.(?:html?|txt|md|markdown)$/i, '') || '未命名';
+  if (/\.(?:md|markdown)$/i.test(filename)) {
+    return {...fresh(), title: fallback.slice(0, 160), html: markdownDocument(text)};
+  }
   const cleaned = text.replace(/^\s*```(?:html)?\s*\n([\s\S]*?)\n```\s*$/i, '$1');
   if (!/<(?:!doctype\s|[a-z][\w:-]*(?:\s|\/?>))/i.test(cleaned)) {
     const pre = document.createElement('pre');
@@ -703,8 +708,8 @@ async function importFiles(selected) {
   const books = [];
   const rejected = [];
   for (const file of selected) {
-    if (!/\.(?:html?|txt)$/i.test(file.name)) { rejected.push(file.name); continue; }
-    const book = importedBook(await file.text(), file.name.replace(/\.(?:html?|txt)$/i, '') || '未命名');
+    if (!/\.(?:html?|txt|md|markdown)$/i.test(file.name)) { rejected.push(file.name); continue; }
+    const book = importedBook(await file.text(), file.name);
     books.push({...book, folder: $('folder-filter').value, updated: new Date().toISOString()});
   }
   if (books.length) {
@@ -1383,7 +1388,7 @@ function renderCommands() {
       $('app-theme').onchange();
     }],
     ['書庫設定', () => $('library-settings').onclick()],
-    ['匯入 HTML', () => $('files').click()],
+    ['匯入 HTML／Markdown', () => $('files').click()],
     ['貼上 HTML', showPasteDialog],
     ['匯出整庫 JSON', () => $('export-library').onclick()]
   ].filter(([label]) => !q || label.toLocaleLowerCase().includes(q));

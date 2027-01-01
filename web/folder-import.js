@@ -68,7 +68,7 @@ export function folderImport({elements, setChoices, existingKeys, addBook, onImp
       const keys = await existingKeys();
       for await (const [name, entry] of handle.entries()) {
         if (changing || config?.active?.id !== active.id) break;
-        if (entry.kind !== 'file' || !/\.html?$/i.test(name)) continue;
+        if (entry.kind !== 'file' || !/\.(?:html?|md|markdown)$/i.test(name)) continue;
         const id = await watchedId(active.id, name);
         if (keys.has(id)) continue;
         try {
@@ -77,7 +77,7 @@ export function folderImport({elements, setChoices, existingKeys, addBook, onImp
           if (changing || config?.active?.id !== active.id) break;
           const destination = (await settings())?.active;
           if (changing || destination?.id !== active.id) break;
-          if (await addBook(id, text, name.replace(/\.html?$/i, ''), destination.folder)) imported++;
+          if (await addBook(id, text, name, destination.folder)) imported++;
         } catch (error) {
           if (error.name !== 'NotFoundError') throw error;
         }
